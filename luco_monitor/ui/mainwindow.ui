@@ -20,7 +20,6 @@ QLabel, QCheckBox, QGroupBox { color: #1a1a1a; }
 QGroupBox { font-weight: bold; color: #1a1a1a; border: 1px solid #8a8a8a; margin-top: 9px; padding-top: 4px; }
 QGroupBox::title { subcontrol-origin: margin; left: 6px; padding: 0 3px; font-family: "DejaVu Sans Mono", monospace; }
 QLabel[role="video"] { background-color: #000000; color: #8c8c8c; border: 1px solid #4a4a4a; font-family: "DejaVu Sans Mono", monospace; font-size: 12px; }
-QLabel[role="video"][live="true"] { background-color: transparent; border: none; }
 QLabel[role="caption"] { color: #505050; font-size: 11px; font-family: "DejaVu Sans Mono", monospace; }
 QLabel[role="field"] { background-color: #ffffff; color: #1a1a1a; border: 1px solid #8a8a8a; padding: 1px 6px; font-family: "DejaVu Sans Mono", monospace; font-weight: bold; }
 QLabel[role="stateBig"] { color: #1a1a1a; font-family: "DejaVu Sans Mono", monospace; font-size: 17px; font-weight: bold; }

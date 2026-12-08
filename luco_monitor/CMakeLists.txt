@@ -27,14 +27,12 @@ add_executable(luco_monitor
   src/map_view.cpp
   src/nav_display.cpp
   src/robot_link.cpp
-  src/video_letterbox.cpp
   include/luco_monitor/camera_feed.hpp
   include/luco_monitor/mainwindow.hpp
   include/luco_monitor/map_view.hpp
   include/luco_monitor/nav_display.hpp
   include/luco_monitor/robot_link.hpp
   include/luco_monitor/theme.hpp
-  include/luco_monitor/video_letterbox.hpp
   ui/mainwindow.ui
 )
 target_include_directories(luco_monitor PRIVATE include)
