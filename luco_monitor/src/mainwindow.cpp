@@ -387,8 +387,9 @@ void MainWindow::swapMapAndMain()
   ui->mapView->setMinimumSize(map_large_ ? QSize(400, 225) : QSize(180, 120));
   ui->viewGrid->removeWidget(large);
   ui->viewGrid->removeWidget(small);
-  ui->viewGrid->addWidget(large, 0, 0, 1, 3);
-  ui->viewGrid->addWidget(small, 1, 1);
+  // 큰 칸: 왼쪽 위 (2열), 작은 칸: 오른쪽 세로 칸 (2행) — mainwindow.ui의 viewGrid 배치와 같게
+  ui->viewGrid->addWidget(large, 0, 0, 1, 2);
+  ui->viewGrid->addWidget(small, 0, 2, 2, 1);
 }
 
 // ============================================================
