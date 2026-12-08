@@ -1,0 +1,72 @@
+#pragma once
+
+#include <action_msgs/msg/goal_status_array.hpp>
+#include <action_msgs/srv/cancel_goal.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/trigger.hpp>
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+
+#include <string>
+#include <vector>
+
+// 로봇 상태 구독 + 정지(Nav2, 미션 취소) + 미션 시작
+class RobotLink : public QObject
+{
+  Q_OBJECT
+
+public:
+  explicit RobotLink(rclcpp::Node::SharedPtr node, QObject * parent = nullptr);
+
+  // Nav2 목표와 미션을 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
+  // 그동안 stopping() == true 이고, 호출한 쪽은 속도 0을 계속 보내야 함
+  void stopAll();
+  void startMission();   // /mission/start (mission.launch.py wait_start:=true 로 띄웠을 때)
+
+  bool stopping() const {return stop_timer_.isValid();}
+  bool navActive() const;
+  bool missionActive() const;
+  QString missionStatus() const;     // 미션 노드가 없으면 빈 문자열
+  QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
+  bool baseAlive() const;
+  bool joystickActive() const;
+
+signals:
+  void log(const QString & level, const QString & text);
+
+private:
+  using CancelGoal = action_msgs::srv::CancelGoal;
+  using Trigger = std_srvs::srv::Trigger;
+
+  struct NavAction
+  {
+    std::string status_topic;
+    rclcpp::Client<CancelGoal>::SharedPtr cancel;
+    rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr status_sub;
+    bool active = false;
+  };
+
+  void tickStop();
+  void sendCancels();
+
+  rclcpp::Node::SharedPtr node_;
+  std::vector<NavAction> actions_;
+  rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;
+
+  QString mission_status_, guard_state_;
+  QElapsedTimer guard_age_, odom_age_, joy_age_;
+
+  QTimer timer_;
+  QElapsedTimer stop_timer_;     // stopAll() 뒤 지난 시간
+  QElapsedTimer resend_timer_;
+  bool stop_had_target_ = false;
+};

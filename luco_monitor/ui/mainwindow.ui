@@ -415,7 +415,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
             <number>4</number>
            </property>
            <item>
-            <widget class="QLabel" name="mapView">
+            <widget class="MapView" name="mapView">
              <property name="sizePolicy">
               <sizepolicy hsizetype="Ignored" vsizetype="Ignored">
                <horstretch>0</horstretch>
@@ -427,15 +427,6 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
                <width>180</width>
                <height>120</height>
               </size>
-             </property>
-             <property name="text">
-              <string>NO SIGNAL</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-             <property name="role" stdset="0">
-              <string>video</string>
              </property>
             </widget>
            </item>
@@ -1453,7 +1444,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
       <item>
        <widget class="QGroupBox" name="teleopBox">
         <property name="title">
-         <string>TELEOP (WASD) → /diff_drive_controller/cmd_vel</string>
+         <string>TELEOP (WASD) → /drive_guard/cmd_vel</string>
         </property>
         <property name="maximumSize">
          <size>
@@ -1798,6 +1789,13 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>MapView</class>
+   <extends>QWidget</extends>
+   <header>luco_monitor/map_view.hpp</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

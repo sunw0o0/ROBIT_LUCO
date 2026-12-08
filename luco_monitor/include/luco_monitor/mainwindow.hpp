@@ -11,6 +11,11 @@
 #include <QTableWidget>
 #include <QTimer>
 
+#include <memory>
+
+#include "luco_monitor/nav_display.hpp"
+#include "luco_monitor/robot_link.hpp"
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -42,6 +47,10 @@ private:
   void releaseAllKeys(const QString & reason);
   void updateKeyCaps();
 
+  void stopAll(const QString & reason);   // 키보드 + Nav2 + 미션 모두 정지
+  void updateRobotStatus();               // 10 Hz: 지도, 상단 상태줄, 하트비트, 미션 글
+  void swapMapAndMain();                  // 지도 더블 클릭: CAM_MAIN과 자리 바꾸기
+
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
 
@@ -51,6 +60,11 @@ private:
   bool space_down_ = false;  // Space 키 표시용
   int zero_burst_ = 0;       // 키를 뗀 뒤 보낼 남은 정지(0) 명령 수
   bool stamp_with_now_ = false;
+
+  std::unique_ptr<RobotLink> link_;
+  std::unique_ptr<NavDisplay> nav_display_;
+  QTimer status_timer_;
+  bool map_large_ = false;
 
   QTimer uptime_timer_;
   QElapsedTimer uptime_;

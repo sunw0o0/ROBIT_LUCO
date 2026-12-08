@@ -1,6 +1,6 @@
 # luco_monitor
 
-LUCO 모니터링 화면(Qt) + WASD 키보드 조종 노드.
+LUCO 모니터링 화면(Qt): 지도 위 위치·목표·경로, WASD 키보드 조종, Nav2·미션 정지.
 
 ## 빌드와 실행
 
@@ -10,30 +10,48 @@ ros2 run luco_monitor luco_monitor
 ```
 
 화면이 있는 PC(노트북, 운영 PC)에서 실행합니다. SSH 접속 상태에서는 창이 뜨지 않습니다.
-로봇 PC와 `ROS_DOMAIN_ID`가 같아야 합니다(상단 `DOMAIN` 칸에서 확인).
+로봇 PC와 `ROS_DOMAIN_ID`와 DDS 설정이 같아야 합니다(상단 `DOMAIN` 칸에서 확인).
+luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source (맥은 `luco_net`)한 뒤 실행합니다.
 
 ## 파라미터
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `cmd_vel_topic` | `/diff_drive_controller/cmd_vel` | 키보드 명령을 보낼 토픽 |
+| `cmd_vel_topic` | `/drive_guard/cmd_vel` | 키보드 명령을 보낼 토픽 (바퀴 감시 노드 `luco_drive_guard` 입력) |
 | `stamp_with_now` | `false` | `false`면 stamp를 0으로 보내고 컨트롤러가 수신 시각으로 채움 (PC 간 시계 차이 영향 없음) |
 | `max_linear` | `1.0` | 직진 속도 입력 상한 [m/s] |
 | `max_angular` | `1.2` | 회전 속도 입력 상한 [rad/s] |
+| `map_topic`, `plan_topic` | `/map`, `/plan` | 지도, Nav2 경로 |
+| `cloud_topic` | `/fastlio2/body_cloud_nav` | 라이다 점. 와이파이가 느리면 `""`로 끔 (약 1 MB/s) |
+| `cloud_min_z`, `cloud_max_z` | `0.15`, `0.8` | 표시할 점의 높이 (로봇 바닥 기준) [m] |
+| `map_frame`, `base_frame`, `lio_frame` | `map`, `base_footprint`, `lio_world` | TF 프레임 |
 
 ```bash
-ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/cmd_vel_joy
+ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/diff_drive_controller/cmd_vel   # drive_guard 없이 바로
 ```
+
+## 지도 (MAP_3D)
+
+파랑 = 로봇, 초록 = 경로, 분홍 = 목표와 도착 방향, 빨강 = 라이다 점. 위치 추정은 로봇(`luco3dnav`)이 하고 여기서는 표시만 합니다.
+
+- 더블 클릭: `CAM_MAIN`과 자리 바꿔 크게 보기 / 휠: 확대·축소 / 드래그: 이동 / 오른쪽 클릭: 다시 로봇 따라가기
+- `시작 위치 찾는 중`: 아직 위치 추정 전. `위치 갱신 멈춤`(로봇 회색): TF가 1초 넘게 안 바뀜 → IMU / LIO 확인
+
+## 정지와 시작
+
+- `STOP` 버튼, `SPACE`(조종을 안 켰어도): 키보드 명령, Nav2 목표, 미션(`/mission/cancel`)을 모두 취소.
+  취소가 상태 토픽으로 확인될 때까지 다시 요청하고 속도 0을 보냄. 5초 안에 확인이 안 되면 로그에 `STOP 실패`
+- **비상정지가 아닙니다.** 통신이 끊기면 로봇에 전달되지 않고, 조이스틱 명령은 막지 못합니다.
+- `START`: `mission.launch.py wait_start:=true`로 대기 중인 미션 출발 (`/mission/start`). **로봇이 바로 움직입니다.**
 
 ## 키보드 조종 (TELEOP)
 
 - `ENABLE` 체크 후 W/S(전진/후진), A/D(좌/우 회전). 누르고 있는 동안만 명령을 보냄 (20 Hz)
 - 키를 떼면 0 명령 5회(0.25 s) 후 아무것도 보내지 않음 → 다른 주행 소스와 충돌하지 않음
-- `SPACE` 또는 `STOP` 버튼: 즉시 정지 (`STOP`은 조종도 꺼짐)
+- Nav2나 미션이 주행 중일 때 키를 누르면 먼저 취소하고, 취소가 확인된 뒤에 키보드로 움직임
+- 명령은 `luco_drive_guard`를 거침 (느리게 출발, 바퀴가 안 돌면 정지). 조이스틱을 움직이면 조이스틱이 우선
 - 창 포커스를 잃으면 자동 정지
 - 한/영 키가 한글이면 키가 안 먹을 수 있음
-- 조이스틱 노드가 같은 토픽에 0을 계속 보내면 섞이므로, 키보드로 조종할 때는
-  `ros2 launch luco_bringup luco.launch.py with_joy:=false`
 
 **처음 시험할 때는 바퀴를 띄운 상태에서 방향을 먼저 확인하세요.**
 
@@ -42,7 +60,7 @@ ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/cmd_vel_joy
 토픽 구독 콜백에서 아래 함수로 화면을 바꿉니다.
 
 ```cpp
-setLamp(ui->hbBase, "ok", "BASE");                 // off / ok / warn / error
+setLamp(ui->hbArm, "ok", "ARM");                   // off / ok / warn / error
 setTableRow(ui->canTable, 0, {"VESC_L", "110/0x6E", "50.0", "18", "OK"});
 setTableRow(ui->dxlTable, 4, {"J5", "15", "TIMEOUT", "--", "--", "--", "-"}, true);  // true = 강조
 logEvent("WARN", "DXL J5 (ID 15) no response");
@@ -51,9 +69,10 @@ logEvent("WARN", "DXL J5 (ID 15) no response");
 | 위젯 | 내용 |
 |---|---|
 | `runStatePill`, `driveSourceValue`, `batteryValue`, `estopPill`, `domainValue`, `uptimeValue` | 상단 상태줄 |
-| `mainView`, `lineView`, `mapView`, `armView` | 영상 칸 (제목의 토픽 이름은 예시, `.ui`에서 수정) |
+| `mainView`, `lineView`, `armView` | 영상 칸 (제목의 토픽 이름은 예시, `.ui`에서 수정) |
+| `mapView` | 지도 (`MapView`, `nav_display.cpp`가 갱신) |
 | `missionStateLabel`, `missionDescLabel`, `missionTimeLabel`, `missionRetryLabel`, `missionProgress`, `missionStepList` | 미션 |
-| `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 |
+| `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 (BASE, NAV3D, DRIVE는 연결됨) |
 | `canStatePill`, `canTable`, `canBusStats` | CAN0 탭 |
 | `dxlSummaryPill`, `dxlTable` | Dynamixel 탭 (J1~J7, 실제 이름으로 수정) |
 | `eventLog` | 이벤트 로그 |
