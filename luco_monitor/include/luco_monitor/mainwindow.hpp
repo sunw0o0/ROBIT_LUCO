@@ -51,6 +51,8 @@ private:
 
   void stopAll(const QString & reason);   // 키보드 + Nav2 + 미션 모두 정지
   void updateRobotStatus();               // 10 Hz: 지도, 영상, 상단 상태줄, 하트비트, 미션 글
+  QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_TO_ZONE)
+  void showMissionStep(const QString & status);   // 실행 중인 단계를 굵게
   void swapMapAndMain();                  // 지도 더블 클릭: CAM_MAIN과 자리 바꾸기
 
   Ui::MainWindow * ui;
@@ -68,6 +70,7 @@ private:
   std::vector<std::unique_ptr<CameraFeed>> cameras_;
   QTimer status_timer_;
   bool map_large_ = false;
+  int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
 
   QTimer uptime_timer_;
   QElapsedTimer uptime_;

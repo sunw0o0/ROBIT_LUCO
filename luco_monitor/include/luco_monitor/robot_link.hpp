@@ -13,6 +13,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,10 @@ public:
   // Nav2 목표와 미션을 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
   // 그동안 stopping() == true 이고, 호출한 쪽은 속도 0을 계속 보내야 함
   void stopAll();
-  void startMission();   // /mission/start (mission.launch.py wait_start:=true 로 띄웠을 때)
+  void startMission();   // /mission/start: 처음부터
+  // 한 단계만 실행: /mission/step/<소문자 이름> (std_srvs/Trigger). 서비스를 만든 노드가 있어야 함
+  void addStep(const QString & name);
+  void runStep(const QString & name);
 
   bool stopping() const {return stop_timer_.isValid();}
   bool navActive() const;
@@ -54,10 +58,12 @@ private:
 
   void tickStop();
   void sendCancels();
+  void callStart(const rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr & client, const QString & what);
 
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_;
+  std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;

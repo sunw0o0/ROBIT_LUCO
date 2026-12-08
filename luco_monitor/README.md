@@ -35,7 +35,7 @@ ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/diff_drive_cont
 
 ## 카메라
 
-로봇 PC에서 카메라를 켜면 영상이 나옵니다 (`luco_bringup`에는 카메라가 없어 따로 실행).
+`bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:
 
 ```bash
 ros2 launch luco3dnav_bringup cameras.launch.py              # 헤드 + 손목, 640x480 15 fps
@@ -58,7 +58,11 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 - `STOP` 버튼, `SPACE`(조종을 안 켰어도): 키보드 명령, Nav2 목표, 미션(`/mission/cancel`)을 모두 취소.
   취소가 상태 토픽으로 확인될 때까지 다시 요청하고 속도 0을 보냄. 5초 안에 확인이 안 되면 로그에 `STOP 실패`
 - **비상정지가 아닙니다.** 통신이 끊기면 로봇에 전달되지 않고, 조이스틱 명령은 막지 못합니다.
-- `START`: `mission.launch.py wait_start:=true`로 대기 중인 미션 출발 (`/mission/start`). **로봇이 바로 움직입니다.**
+- `START`: 대기 중인 미션 출발 (`/mission/start`). 미션 노드는 `bringup_luco`가 같이 켬. 끝나거나 취소된 뒤 다시 누르면 다시 출발. **로봇이 바로 움직입니다.**
+- `STEP`: `MISSION` 목록에서 클릭해 고른 단계만 실행. 실행 중인 단계는 굵게 표시
+  - 지금 되는 단계: `S1 PRECHECK`(위치추정·Nav2 준비 확인, 안 움직임), `S2 NAV_TO_ZONE`(목표로 주행, **바로 움직임**)
+  - 나머지(S3~S7)는 `/mission/step/<소문자 이름>`(예: `/mission/step/grasp`, `std_srvs/Trigger`) 서비스를 만들면 `STEP`으로 실행됨.
+    `START`에는 들어가지 않고, `STOP`은 Nav2와 `/mission/cancel`만 취소하므로 새 단계의 정지는 따로 연결해야 함
 
 ## 키보드 조종 (TELEOP)
 

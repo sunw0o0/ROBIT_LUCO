@@ -119,6 +119,17 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
       stopAll("STOP button");
     });
   connect(ui->startButton, &QPushButton::clicked, this, [this]() {link_->startMission();});
+  // 단계별 실행: 목록에서 고른 단계만 (첫 줄 IDLE, 마지막 줄 DONE은 실행할 것이 없음)
+  for (int row = 1; row < ui->missionStepList->count() - 1; ++row) {
+    link_->addStep(stepName(row));
+  }
+  connect(ui->missionStepList, &QListWidget::currentRowChanged, this, [this](int row) {
+      const bool runnable = row > 0 && row < ui->missionStepList->count() - 1;
+      ui->stepButton->setText(runnable ? QString("STEP S%1").arg(row) : QString("STEP"));
+    });
+  connect(ui->stepButton, &QPushButton::clicked, this, [this]() {
+      link_->runStep(stepName(ui->missionStepList->currentRow()));
+    });
   // TODO: Task Planner와 연결되면 서비스/토픽 호출로 바꾸기
   connect(ui->pauseButton, &QPushButton::clicked, this, [this]() {
       logEvent("WARN", "PAUSE pressed (task planner not connected)");
@@ -329,6 +340,41 @@ void MainWindow::updateRobotStatus()
   const QString mission = link_->missionStatus();
   ui->missionDescLabel->setText(
     mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+  showMissionStep(mission);
+}
+
+QString MainWindow::stepName(int row) const
+{
+  const auto * item = ui->missionStepList->item(row);
+  return item == nullptr ? QString() : item->text().simplified().section(' ', 1, 1);
+}
+
+void MainWindow::showMissionStep(const QString & status)
+{
+  QString name;
+  if (status.isEmpty() || status == "waiting_start") {
+    name = "IDLE";
+  } else if (status == "localizing" || status == "waiting_nav") {
+    name = "PRECHECK";
+  } else if (status.startsWith("navigating")) {
+    name = "NAV_TO_ZONE";
+  } else {
+    return;   // succeeded / failed: 마지막으로 실행한 단계를 그대로 표시
+  }
+  for (int row = 0; row < ui->missionStepList->count(); ++row) {
+    if (stepName(row) != name || row == mission_row_) {
+      continue;
+    }
+    for (int r : {mission_row_, row}) {
+      QFont f = ui->missionStepList->item(r)->font();
+      f.setBold(r == row);
+      ui->missionStepList->item(r)->setFont(f);
+    }
+    mission_row_ = row;
+    ui->missionStateLabel->setText(QString("S%1  %2").arg(row).arg(name));
+    ui->missionProgress->setValue(row);
+    return;
+  }
 }
 
 void MainWindow::swapMapAndMain()

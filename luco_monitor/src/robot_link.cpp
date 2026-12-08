@@ -97,7 +97,7 @@ QString RobotLink::missionStatus() const
 bool RobotLink::missionActive() const
 {
   const QString s = missionStatus();
-  return !s.isEmpty() && s != "waiting_start" && s != "succeeded" && !s.startsWith("failed");
+  return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
 }
 
 QString RobotLink::guardState() const
@@ -164,12 +164,38 @@ void RobotLink::tickStop()
 void RobotLink::startMission()
 {
   if (!mission_start_->service_is_ready()) {
-    emit log("WARN", "START: 대기 중인 미션 없음 (mission.launch.py wait_start:=true 로 실행)");
+    emit log("WARN", "START: 대기 중인 미션 없음 (로봇에서 bringup_luco 가 켜져 있는지 확인)");
     return;
   }
-  mission_start_->async_send_request(
-    std::make_shared<Trigger::Request>(), [this](rclcpp::Client<Trigger>::SharedFuture f) {
+  callStart(mission_start_, "START");
+}
+
+void RobotLink::addStep(const QString & name)
+{
+  steps_[name] = node_->create_client<Trigger>("/mission/step/" + name.toLower().toStdString());
+}
+
+void RobotLink::runStep(const QString & name)
+{
+  const auto it = steps_.find(name);
+  if (it == steps_.end()) {
+    emit log("WARN", "STEP: 목록에서 실행할 단계를 고르세요");
+  } else if (!it->second->service_is_ready()) {
+    emit log("WARN", QString("STEP %1: 연결된 노드 없음 (%2)").arg(name, it->second->get_service_name()));
+  } else {
+    callStart(it->second, "STEP " + name);
+  }
+}
+
+void RobotLink::callStart(const rclcpp::Client<Trigger>::SharedPtr & client, const QString & what)
+{
+  if (stopping()) {
+    emit log("WARN", what + ": STOP 처리 중, 잠시 뒤 다시 누르세요");
+    return;
+  }
+  client->async_send_request(
+    std::make_shared<Trigger::Request>(), [this, what](rclcpp::Client<Trigger>::SharedFuture f) {
       const auto r = f.get();
-      emit log(r->success ? "INFO" : "WARN", "START: " + QString::fromStdString(r->message));
+      emit log(r->success ? "INFO" : "WARN", what + ": " + QString::fromStdString(r->message));
     });
 }
