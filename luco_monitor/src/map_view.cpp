@@ -112,7 +112,10 @@ QTransform MapView::worldToScreen() const
 void MapView::paintEvent(QPaintEvent *)
 {
   QPainter p(this);
-  p.fillRect(rect(), Qt::black);
+  // 지도 바깥은 '모르는 곳'과 같은 회색(nav_display.cpp의 0x70)으로: 검은 여백 줄이기
+  // 지도와 로봇 정보가 하나도 없을 때(NO SIGNAL)만 카메라 칸처럼 검게
+  const bool no_signal = map_.isNull() && robot_state_ == RobotState::None;
+  p.fillRect(rect(), no_signal ? QColor(Qt::black) : QColor(0x70, 0x70, 0x70));
   fitView();
   const QTransform world = worldToScreen();
 

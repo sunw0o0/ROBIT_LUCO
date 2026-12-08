@@ -1,6 +1,8 @@
 #include "luco_monitor/mainwindow.hpp"
 #include "ui_mainwindow.h"
 
+#include "luco_monitor/video_letterbox.hpp"
+
 #include <QApplication>
 #include <QDateTime>
 #include <QHeaderView>
@@ -109,6 +111,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   add_camera("line_image_topic", "", "CAM_LINE", ui->lineViewBox, ui->lineView);
   add_camera("arm_image_topic", "/camera/camera/color/image_raw/compressed", "CAM_ARM",
     ui->armViewBox, ui->armView);
+  // 영상이 있을 때는 칸의 검은 바탕을 없애서 비율이 안 맞는 곳이 검게 남지 않게
+  for (QLabel * view : {ui->mainView, ui->lineView, ui->armView}) {
+    new VideoLetterbox(view);   // view가 소유: 창이 닫힐 때 같이 지워짐
+  }
 
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
