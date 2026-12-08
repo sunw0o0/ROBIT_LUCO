@@ -17,21 +17,30 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `cmd_vel_topic` | `/drive_guard/cmd_vel` | 키보드 명령을 보낼 토픽 (바퀴 감시 노드 `luco_drive_guard` 입력) |
+| `cmd_vel_topic` | `/front/cmd_vel` | 키보드 명령을 보낼 토픽 (정면 = 카메라 쪽 기준, 아래 "정면" 참고) |
 | `stamp_with_now` | `false` | `false`면 stamp를 0으로 보내고 컨트롤러가 수신 시각으로 채움 (PC 간 시계 차이 영향 없음) |
 | `max_linear` | `1.0` | 직진 속도 입력 상한 [m/s] |
 | `max_angular` | `1.2` | 회전 속도 입력 상한 [rad/s] |
-| `map_topic`, `plan_topic` | `/map`, `/plan` | 지도, Nav2 경로 |
+| `map_topic`, `plan_topic` | `/map`, `/front/plan` | 지도, Nav2 경로 (방향은 정면 기준) |
 | `cloud_topic` | `/fastlio2/body_cloud_nav` | 라이다 점. 와이파이가 느리면 `""`로 끔 (약 1 MB/s) |
 | `cloud_min_z`, `cloud_max_z` | `0.15`, `0.8` | 표시할 점의 높이 (로봇 바닥 기준) [m] |
 | `main_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_MAIN` 영상 (헤드). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
 | `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목) |
 | `line_image_topic` | `""` | `CAM_LINE` 영상 (아직 카메라 없음) |
-| `map_frame`, `base_frame`, `lio_frame` | `map`, `base_footprint`, `lio_world` | TF 프레임 |
+| `map_frame`, `base_frame`, `lio_frame` | `map`, `base_front`, `lio_world` | TF 프레임 |
 
 ```bash
-ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/diff_drive_controller/cmd_vel   # drive_guard 없이 바로
+ros2 run luco_monitor luco_monitor --ros-args -p cloud_topic:='""'   # 라이다 점 끄기
 ```
+
+## 정면
+
+로봇 정면은 **카메라가 보는 쪽**입니다. W가 카메라 쪽이고, 지도의 로봇·도착 방향 화살표도 카메라 쪽을 가리킵니다.
+Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미션 중에는 로봇이 화살표 반대쪽으로 움직이는 것이 정상입니다.
+
+- 방향 변환은 로봇의 `front_drive`(`luco3dnav_navigation`)가 하고 `bringup_luco`가 같이 켭니다. 로봇의 `luco3dnav`가 2026-12-09 이후 버전이어야 합니다.
+- `front_drive`가 없으면 WASD가 안 먹고(로그에 `/front/cmd_vel 을 받는 노드가 없음`) 지도에 `위치 정보 없음`이 뜹니다.
+- `cmd_vel_topic`을 `/drive_guard/cmd_vel`이나 `/diff_drive_controller/cmd_vel`로 바꾸면 W가 라이다 쪽이 됩니다.
 
 ## 카메라
 
@@ -66,10 +75,10 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 
 ## 키보드 조종 (TELEOP)
 
-- `ENABLE` 체크 후 W/S(전진/후진), A/D(좌/우 회전). 누르고 있는 동안만 명령을 보냄 (20 Hz)
+- `ENABLE` 체크 후 W/S(전진 = 카메라 쪽 / 후진), A/D(좌/우 회전). 누르고 있는 동안만 명령을 보냄 (20 Hz)
 - 키를 떼면 0 명령 5회(0.25 s) 후 아무것도 보내지 않음 → 다른 주행 소스와 충돌하지 않음
 - Nav2나 미션이 주행 중일 때 키를 누르면 먼저 취소하고, 취소가 확인된 뒤에 키보드로 움직임
-- 명령은 `luco_drive_guard`를 거침 (느리게 출발, 바퀴가 안 돌면 정지). 조이스틱을 움직이면 조이스틱이 우선
+- 명령은 `front_drive`와 `luco_drive_guard`를 거침 (느리게 출발, 바퀴가 안 돌면 정지). 조이스틱을 움직이면 조이스틱이 우선
 - 창 포커스를 잃으면 자동 정지
 - 한/영 키가 한글이면 키가 안 먹을 수 있음
 
