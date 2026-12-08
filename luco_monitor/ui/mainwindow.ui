@@ -1454,7 +1454,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
       <item>
        <widget class="QGroupBox" name="teleopBox">
         <property name="title">
-         <string>TELEOP (WASD) → /drive_guard/cmd_vel</string>
+         <string>TELEOP (WASD) → /front/cmd_vel</string>
         </property>
         <property name="maximumSize">
          <size>

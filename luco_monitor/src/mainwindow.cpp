@@ -30,13 +30,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   ui->setupUi(this);
 
   // ---- ROS 파라미터 ----
-  // cmd_vel_topic : 키보드 명령을 보낼 토픽. 기본은 바퀴 감시 노드(luco_drive_guard)의 자동 주행 입력.
+  // cmd_vel_topic : 키보드 명령을 보낼 토픽. 로봇 정면 = 카메라 쪽이라 기본은 /front/cmd_vel:
+  //                 로봇의 front_drive(luco3dnav)가 전진 부호를 바꿔 바퀴 감시 노드(luco_drive_guard)로 넘김.
   //                 조이스틱 입력(/drive_guard/joy_cmd_vel)은 luco_joy가 0을 계속 보내서 같이 쓸 수 없음
   // stamp_with_now: true면 이 PC 시각으로 stamp를 찍음.
   //                 false(기본)면 stamp를 비워 보내고, 받는 쪽 컨트롤러가 수신 시각으로 채움
   //                 → 운영 PC와 로봇 PC 시계가 어긋나도 명령이 버려지지 않음
   const auto topic = node_->declare_parameter<std::string>(
-    "cmd_vel_topic", "/drive_guard/cmd_vel");
+    "cmd_vel_topic", "/front/cmd_vel");
   stamp_with_now_ = node_->declare_parameter<bool>("stamp_with_now", false);
   const double max_linear = node_->declare_parameter<double>("max_linear", 1.0);
   const double max_angular = node_->declare_parameter<double>("max_angular", 1.2);

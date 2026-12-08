@@ -30,10 +30,11 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
   tf_listener_(tf_buffer_, node_, false)   // 콜백은 main의 spin_some에서 처리
 {
   map_frame_ = node_->declare_parameter<std::string>("map_frame", "map");
-  base_frame_ = node_->declare_parameter<std::string>("base_frame", "base_footprint");
+  // 로봇 정면 = 카메라 쪽 (base_front, /front/plan: 로봇의 front_drive가 냄). Nav2는 라이다 쪽으로 달림
+  base_frame_ = node_->declare_parameter<std::string>("base_frame", "base_front");
   lio_frame_ = node_->declare_parameter<std::string>("lio_frame", "lio_world");
   const auto map_topic = node_->declare_parameter<std::string>("map_topic", "/map");
-  const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/plan");
+  const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/front/plan");
   const auto cloud_topic =
     node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/body_cloud_nav");
   // 로봇 바닥 기준 이 높이의 점만 표시

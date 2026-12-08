@@ -11,8 +11,8 @@ namespace
 {
 constexpr double kMinScale = 4.0;
 constexpr double kMaxScale = 400.0;
-// Nav2 footprint (luco3dnav_navigation/params/nav2.yaml): 앞 0.31, 뒤 -0.37, 옆 ±0.23 m
-const QRectF kFootprint(-0.37, -0.23, 0.68, 0.46);
+// Nav2 footprint (luco3dnav_navigation/params/nav2.yaml)를 정면(카메라 쪽) 기준으로: 앞 0.37, 뒤 -0.31, 옆 ±0.23 m
+const QRectF kFootprint(-0.31, -0.23, 0.68, 0.46);
 
 double degrees(double rad) {return rad * 180.0 / M_PI;}
 
@@ -155,7 +155,7 @@ void MapView::paintEvent(QPaintEvent *)
     p.restore();
   }
 
-  // 로봇 (외곽 + 앞쪽 화살표)
+  // 로봇 (외곽 + 정면(카메라 쪽) 화살표)
   if (robot_state_ != RobotState::None) {
     const QColor color =
       robot_state_ == RobotState::Ok ? QColor(0x20, 0x60, 0xe0) : QColor(0x80, 0x80, 0x80);
