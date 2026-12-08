@@ -22,10 +22,12 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
 add_executable(luco_monitor
   src/main.cpp
+  src/camera_feed.cpp
   src/mainwindow.cpp
   src/map_view.cpp
   src/nav_display.cpp
   src/robot_link.cpp
+  include/luco_monitor/camera_feed.hpp
   include/luco_monitor/mainwindow.hpp
   include/luco_monitor/map_view.hpp
   include/luco_monitor/nav_display.hpp

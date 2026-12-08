@@ -12,7 +12,9 @@
 #include <QTimer>
 
 #include <memory>
+#include <vector>
 
+#include "luco_monitor/camera_feed.hpp"
 #include "luco_monitor/nav_display.hpp"
 #include "luco_monitor/robot_link.hpp"
 
@@ -48,7 +50,7 @@ private:
   void updateKeyCaps();
 
   void stopAll(const QString & reason);   // 키보드 + Nav2 + 미션 모두 정지
-  void updateRobotStatus();               // 10 Hz: 지도, 상단 상태줄, 하트비트, 미션 글
+  void updateRobotStatus();               // 10 Hz: 지도, 영상, 상단 상태줄, 하트비트, 미션 글
   void swapMapAndMain();                  // 지도 더블 클릭: CAM_MAIN과 자리 바꾸기
 
   Ui::MainWindow * ui;
@@ -63,6 +65,7 @@ private:
 
   std::unique_ptr<RobotLink> link_;
   std::unique_ptr<NavDisplay> nav_display_;
+  std::vector<std::unique_ptr<CameraFeed>> cameras_;
   QTimer status_timer_;
   bool map_large_ = false;
 

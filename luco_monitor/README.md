@@ -1,6 +1,6 @@
 # luco_monitor
 
-LUCO 모니터링 화면(Qt): 지도 위 위치·목표·경로, WASD 키보드 조종, Nav2·미션 정지.
+LUCO 모니터링 화면(Qt): 카메라 영상, 지도 위 위치·목표·경로, WASD 키보드 조종, Nav2·미션 정지.
 
 ## 빌드와 실행
 
@@ -24,11 +24,27 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `map_topic`, `plan_topic` | `/map`, `/plan` | 지도, Nav2 경로 |
 | `cloud_topic` | `/fastlio2/body_cloud_nav` | 라이다 점. 와이파이가 느리면 `""`로 끔 (약 1 MB/s) |
 | `cloud_min_z`, `cloud_max_z` | `0.15`, `0.8` | 표시할 점의 높이 (로봇 바닥 기준) [m] |
+| `main_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_MAIN` 영상 (헤드). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
+| `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목) |
+| `line_image_topic` | `""` | `CAM_LINE` 영상 (아직 카메라 없음) |
 | `map_frame`, `base_frame`, `lio_frame` | `map`, `base_footprint`, `lio_world` | TF 프레임 |
 
 ```bash
 ros2 run luco_monitor luco_monitor --ros-args -p cmd_vel_topic:=/diff_drive_controller/cmd_vel   # drive_guard 없이 바로
 ```
+
+## 카메라
+
+로봇 PC에서 카메라를 켜면 영상이 나옵니다 (`luco_bringup`에는 카메라가 없어 따로 실행).
+
+```bash
+ros2 launch luco3dnav_bringup cameras.launch.py              # 헤드 + 손목, 640x480 15 fps
+ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
+```
+
+- 칸 제목에 받는 속도(fps), 마우스를 올리면 토픽 이름. 2초 넘게 영상이 없으면 `NO SIGNAL`
+- 영상이 안 나오면 카메라 로그에서 `Device USB type`이 3.x인지 확인 (2.1이면 케이블 / 포트 교체)
+- 와이파이 사용량은 손목 카메라 1대에 약 0.4 MB/s
 
 ## 지도 (MAP_3D)
 
@@ -69,7 +85,7 @@ logEvent("WARN", "DXL J5 (ID 15) no response");
 | 위젯 | 내용 |
 |---|---|
 | `runStatePill`, `driveSourceValue`, `batteryValue`, `estopPill`, `domainValue`, `uptimeValue` | 상단 상태줄 |
-| `mainView`, `lineView`, `armView` | 영상 칸 (제목의 토픽 이름은 예시, `.ui`에서 수정) |
+| `mainView`, `lineView`, `armView` | 영상 칸 (`camera_feed.cpp`가 갱신) |
 | `mapView` | 지도 (`MapView`, `nav_display.cpp`가 갱신) |
 | `missionStateLabel`, `missionDescLabel`, `missionTimeLabel`, `missionRetryLabel`, `missionProgress`, `missionStepList` | 미션 |
 | `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 (BASE, NAV3D, DRIVE는 연결됨) |

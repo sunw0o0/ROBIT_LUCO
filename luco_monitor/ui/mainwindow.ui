@@ -307,7 +307,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
         <item row="0" column="0" colspan="3">
          <widget class="QGroupBox" name="mainViewBox">
           <property name="title">
-           <string>CAM_MAIN  /camera/image_raw</string>
+           <string>CAM_MAIN</string>
           </property>
           <layout class="QVBoxLayout" name="mainViewBoxLayout">
            <property name="leftMargin">
@@ -353,7 +353,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
         <item row="1" column="0">
          <widget class="QGroupBox" name="lineViewBox">
           <property name="title">
-           <string>CAM_LINE  /line/image</string>
+           <string>CAM_LINE</string>
           </property>
           <layout class="QVBoxLayout" name="lineViewBoxLayout">
            <property name="leftMargin">
@@ -436,7 +436,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
         <item row="1" column="2">
          <widget class="QGroupBox" name="armViewBox">
           <property name="title">
-           <string>CAM_ARM  /arm/image</string>
+           <string>CAM_ARM</string>
           </property>
           <layout class="QVBoxLayout" name="armViewBoxLayout">
            <property name="leftMargin">

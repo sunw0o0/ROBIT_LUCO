@@ -97,6 +97,19 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(link_.get(), &RobotLink::log, this, &MainWindow::logEvent);
   nav_display_ = std::make_unique<NavDisplay>(node_, ui->mapView);
   connect(ui->mapView, &MapView::doubleClicked, this, &MainWindow::swapMapAndMain);
+
+  // ---- 카메라: 압축 영상 토픽 (""이면 끔) ----
+  const auto add_camera = [this](
+    const char * param, const char * topic, const char * name, QGroupBox * box, QLabel * view) {
+      cameras_.push_back(std::make_unique<CameraFeed>(
+        node_, node_->declare_parameter<std::string>(param, topic), name, box, view));
+    };
+  add_camera("main_image_topic", "/head/camera/color/image_raw/compressed", "CAM_MAIN",
+    ui->mainViewBox, ui->mainView);
+  add_camera("line_image_topic", "", "CAM_LINE", ui->lineViewBox, ui->lineView);
+  add_camera("arm_image_topic", "/camera/camera/color/image_raw/compressed", "CAM_ARM",
+    ui->armViewBox, ui->armView);
+
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
 
@@ -288,6 +301,9 @@ void MainWindow::updateRobotStatus()
 {
   const bool nav = link_->navActive();
   nav_display_->update(nav);
+  for (auto & camera : cameras_) {
+    camera->update();
+  }
 
   const bool keys = !pressed_keys_.isEmpty();
   const bool joy = link_->joystickActive();   // drive_guard에서 조이스틱이 가장 우선
