@@ -583,7 +583,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
             <item row="3" column="0" colspan="4">
              <widget class="QProgressBar" name="missionProgress">
               <property name="maximum">
-               <number>8</number>
+               <number>5</number>
               </property>
               <property name="value">
                <number>0</number>
@@ -614,42 +614,27 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
               </item>
               <item>
                <property name="text">
-                <string>S1  PRECHECK      시작 전 점검</string>
+                <string>S1  GRASP_SUPPLY  구호물품 상자 파지</string>
                </property>
               </item>
               <item>
                <property name="text">
-                <string>S2  NAV_TO_ZONE   3D 자율주행</string>
+                <string>S2  LANE_DRIVE    2D 차선 자율주행</string>
                </property>
               </item>
               <item>
                <property name="text">
-                <string>S3  LINE_APPROACH 라인 접근</string>
+                <string>S3  NAV_3D        3D 자율주행</string>
                </property>
               </item>
               <item>
                <property name="text">
-                <string>S4  ARM_PREP      팔 준비</string>
+                <string>S4  VICTIM_BOX    victim box 미션</string>
                </property>
               </item>
               <item>
                <property name="text">
-                <string>S5  REPOSITION    위치 보정</string>
-               </property>
-              </item>
-              <item>
-               <property name="text">
-                <string>S6  GRASP         파지</string>
-               </property>
-              </item>
-              <item>
-               <property name="text">
-                <string>S7  LIFT          들어 올리기</string>
-               </property>
-              </item>
-              <item>
-               <property name="text">
-                <string>S8  DONE          완료</string>
+                <string>S5  DONE          완료</string>
                </property>
               </item>
              </widget>
@@ -1413,7 +1398,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
             <string>RESET</string>
            </property>
            <property name="toolTip">
-            <string>ERROR 해제</string>
+            <string>Task Planner 취소 (FAILED / 실행 중 -> IDLE)</string>
            </property>
           </widget>
          </item>

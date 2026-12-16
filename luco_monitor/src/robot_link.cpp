@@ -14,6 +14,8 @@ constexpr qint64 kAliveMs = 1000;
 
 const char * const kMissionTopic = "/mission/status";
 const char * const kLaneTopic = "/lane_drive/status";
+const char * const kPlannerStateTopic = "/task_planner/state";   // 10 Hz
+constexpr qint64 kPlannerAliveMs = 1500;
 const char * const kGotoPrefix = "goto ";   // GOTO 중 미션 상태 앞에 붙음 (mission.py)
 
 // 진행 중인 상태인지 (대기 / 끝 / 실패가 아님). GOTO 상태는 'goto ' 를 뺀 뒤 봄
@@ -75,6 +77,27 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
         emit log(s.startsWith("failed") ? "WARN" : "INFO", "lane: " + s);
       }
       lane_status_ = s;
+    });
+
+  // ---- Task Planner (luco_taskplanner) ----
+  planner_start_ = node_->create_client<Trigger>("/task_planner/start");
+  planner_cancel_ = node_->create_client<Trigger>("/task_planner/cancel");
+  planner_state_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kPlannerStateTopic, rclcpp::QoS(10).reliable(),
+    [this](const std_msgs::msg::String & m) {
+      planner_state_ = QString::fromStdString(m.data);
+      planner_age_.start();
+    });
+  planner_detail_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    "/task_planner/detail", rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != planner_detail_) {
+        const bool bad = s.contains("failed") || s.contains("not available") || s.contains("timeout") ||
+          s.contains("rejected") || s.contains("no response") || s.startsWith("E-STOP pressed");
+        emit log(bad ? "WARN" : "INFO", "planner: " + s);
+      }
+      planner_detail_ = s;
     });
 
   guard_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -185,6 +208,17 @@ bool RobotLink::laneActive() const
   return runningState(laneStatus());
 }
 
+QString RobotLink::plannerState() const
+{
+  return fresh(planner_age_, kPlannerAliveMs) ? planner_state_ : QString();
+}
+
+bool RobotLink::plannerActive() const
+{
+  const QString s = plannerState();
+  return !s.isEmpty() && s != "IDLE" && s != "DONE" && s != "FAILED" && s != "ESTOP";
+}
+
 QString RobotLink::guardState() const
 {
   return fresh(guard_age_, kAliveMs) ? guard_state_ : QString();
@@ -196,7 +230,13 @@ bool RobotLink::joystickActive() const {return fresh(joy_age_, 300);}
 
 void RobotLink::sendCancels()
 {
-  // 미션 먼저: Nav2 목표만 취소하면 미션이 실패로 보고 다시 보냄
+  // 바깥쪽부터: Task Planner -> 3D 미션 -> Nav2 목표
+  // (Nav2 목표만 취소하면 미션이 실패로 보고 다시 보내고, 미션만 취소하면 플래너가 FAILED 로 감)
+  if (plannerActive() && planner_cancel_->service_is_ready()) {
+    planner_cancel_->async_send_request(
+      std::make_shared<Trigger::Request>(), [](rclcpp::Client<Trigger>::SharedFuture) {});
+    stop_had_target_ = true;
+  }
   if (missionActive() && mission_cancel_->service_is_ready()) {
     mission_cancel_->async_send_request(
       std::make_shared<Trigger::Request>(), [](rclcpp::Client<Trigger>::SharedFuture) {});
@@ -215,6 +255,7 @@ void RobotLink::sendCancels()
 
 void RobotLink::stopAll()
 {
+  planner_cancel_->prune_pending_requests();
   mission_cancel_->prune_pending_requests();
   for (auto & a : actions_) {
     a.cancel->prune_pending_requests();
@@ -229,16 +270,16 @@ void RobotLink::tickStop()
   if (!stopping()) {
     return;
   }
-  const bool active = navActive() || missionActive();
+  const bool active = navActive() || missionActive() || plannerActive();
   if (!active && stop_timer_.elapsed() >= kStopMinMs) {
     stop_timer_.invalidate();
-    emit log("INFO", stop_had_target_ ? "STOP 완료: Nav2 / 미션 취소 확인" :
-      "STOP: 취소할 Nav2 목표 / 미션 없음");
+    emit log("INFO", stop_had_target_ ? "STOP 완료: Task Planner / 미션 / Nav2 취소 확인" :
+      "STOP: 취소할 Task Planner / 미션 / Nav2 목표 없음");
     return;
   }
   if (stop_timer_.elapsed() >= kStopTimeoutMs) {
     stop_timer_.invalidate();
-    emit log("ERROR", "STOP 실패: Nav2 / 미션이 아직 동작 중! 조이스틱이나 비상정지를 쓰세요");
+    emit log("ERROR", "STOP 실패: Task Planner / 미션 / Nav2 가 아직 동작 중! 조이스틱이나 비상정지를 쓰세요");
     return;
   }
   if (active && resend_timer_.elapsed() >= kResendMs) {
@@ -248,16 +289,28 @@ void RobotLink::tickStop()
 
 void RobotLink::startMission()
 {
-  if (!mission_start_->service_is_ready()) {
-    emit log("WARN", "START: 대기 중인 미션 없음 (로봇에서 bringup_luco 가 켜져 있는지 확인)");
+  if (!planner_start_->service_is_ready()) {
+    emit log("WARN", "START: Task Planner 없음 (로봇에서 ros2 run luco_taskplanner planner)");
     return;
   }
-  callStart(mission_start_, "START");
+  callStart(planner_start_, "START");
+}
+
+void RobotLink::resetPlanner()
+{
+  if (!planner_cancel_->service_is_ready()) {
+    emit log("WARN", "RESET: Task Planner 없음");
+    return;
+  }
+  planner_cancel_->async_send_request(
+    std::make_shared<Trigger::Request>(), [this](rclcpp::Client<Trigger>::SharedFuture f) {
+      emit log("INFO", "RESET: " + QString::fromStdString(f.get()->message));
+    });
 }
 
 void RobotLink::addStep(const QString & name)
 {
-  steps_[name] = node_->create_client<Trigger>("/mission/step/" + name.toLower().toStdString());
+  steps_[name] = node_->create_client<Trigger>("/task_planner/step/" + name.toLower().toStdString());
 }
 
 void RobotLink::runStep(const QString & name)
@@ -266,7 +319,7 @@ void RobotLink::runStep(const QString & name)
   if (it == steps_.end()) {
     emit log("WARN", "STEP: 목록에서 실행할 단계를 고르세요");
   } else if (!it->second->service_is_ready()) {
-    emit log("WARN", QString("STEP %1: 연결된 노드 없음 (%2)").arg(name, it->second->get_service_name()));
+    emit log("WARN", QString("STEP %1: Task Planner 없음 (%2)").arg(name, it->second->get_service_name()));
   } else {
     callStart(it->second, "STEP " + name);
   }
