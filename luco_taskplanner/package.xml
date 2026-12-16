@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>luco_taskplanner</name>
+  <version>0.0.0</version>
+  <description>TODO: Package description</description>
+  <maintainer email="robitintelligence@gmail.com">robit</maintainer>
+  <license>TODO: License declaration</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <exec_depend>lane_nav</exec_depend>      <!-- LifecycleGroup (라이프사이클 노드 켜고 끄기) -->
+  <exec_depend>py_trees</exec_depend>   <!-- planner_bt 만 필요: sudo apt install ros-jazzy-py-trees -->
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
