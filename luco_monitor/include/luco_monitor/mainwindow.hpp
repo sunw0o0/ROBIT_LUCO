@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "luco_monitor/camera_feed.hpp"
@@ -68,6 +69,9 @@ private:
   std::unique_ptr<RobotLink> link_;
   std::unique_ptr<NavDisplay> nav_display_;
   std::vector<std::unique_ptr<CameraFeed>> cameras_;
+  // 큰 칸(CAM_MAIN)에 보일 영상: 0 = 차선 검출(LANE), 1 = 손목(ARM), 2 = 헤드(HEAD). 아래 두 칸은 항상 헤드 / 손목 원본
+  void setMainView(int index);
+  std::vector<std::pair<QString, std::string>> main_sources_;   // (이름, 토픽)
   QTimer status_timer_;
   bool map_large_ = false;
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)

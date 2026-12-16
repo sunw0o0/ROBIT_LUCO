@@ -2,6 +2,8 @@
 #include "ui_mainwindow.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QHBoxLayout>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -100,16 +102,39 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(ui->mapView, &MapView::doubleClicked, this, &MainWindow::swapMapAndMain);
 
   // ---- 카메라: 압축 영상 토픽 (""이면 끔) ----
-  const auto add_camera = [this](
-    const char * param, const char * topic, const char * name, QGroupBox * box, QLabel * view) {
-      cameras_.push_back(std::make_unique<CameraFeed>(
-        node_, node_->declare_parameter<std::string>(param, topic), name, box, view));
-    };
-  add_camera("main_image_topic", "/head/camera/color/image_raw/compressed", "CAM_MAIN",
-    ui->mainViewBox, ui->mainView);
-  add_camera("line_image_topic", "", "CAM_LINE", ui->lineViewBox, ui->lineView);
-  add_camera("arm_image_topic", "/camera/camera/color/image_raw/compressed", "CAM_ARM",
-    ui->armViewBox, ui->armView);
+  // 아래 두 칸: 카메라 원본 (헤드, 손목)
+  const auto head_topic = node_->declare_parameter<std::string>(
+    "head_image_topic", "/head/camera/color/image_raw/compressed");
+  const auto arm_topic = node_->declare_parameter<std::string>(
+    "arm_image_topic", "/camera/camera/color/image_raw/compressed");
+  // 큰 칸: 차선 색 검출 영상 (lucoCV lane_grid_node) 또는 매니퓰레이터(손목) 카메라. 위 VIEW 목록으로 바꿈
+  const auto lane_topic = node_->declare_parameter<std::string>(
+    "lane_debug_topic", "/lane/debug/image/compressed");
+  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic}};
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, lane_topic, "CAM_MAIN · LANE", ui->mainViewBox, ui->mainView));
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, head_topic, "CAM_HEAD", ui->lineViewBox, ui->lineView));
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, arm_topic, "CAM_ARM", ui->armViewBox, ui->armView));
+
+  auto * view_row = new QHBoxLayout();
+  view_row->setContentsMargins(0, 0, 0, 0);
+  view_row->addStretch(1);
+  view_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
+  auto * view_combo = new QComboBox(ui->mainViewBox);
+  view_combo->setObjectName("mainViewCombo");
+  view_combo->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+  for (const auto & source : main_sources_) {
+    view_combo->addItem(source.first);
+  }
+  view_row->addWidget(view_combo);
+  ui->mainViewBoxLayout->insertLayout(0, view_row);
+  connect(view_combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &MainWindow::setMainView);
+  const auto main_view = QString::fromStdString(
+    node_->declare_parameter<std::string>("main_view", "lane")).toUpper();
+  const int start_index = view_combo->findText(main_view);
+  view_combo->setCurrentIndex(start_index < 0 ? 0 : start_index);
 
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
@@ -312,7 +337,8 @@ void MainWindow::updateKeyCaps()
 void MainWindow::updateRobotStatus()
 {
   const bool nav = link_->navActive();
-  nav_display_->update(nav);
+  const bool lane = link_->laneActive();
+  nav_display_->update(nav, lane);
   for (auto & camera : cameras_) {
     camera->update();
   }
@@ -320,10 +346,11 @@ void MainWindow::updateRobotStatus()
   const bool keys = !pressed_keys_.isEmpty();
   const bool joy = link_->joystickActive();   // drive_guard에서 조이스틱이 가장 우선
   ui->driveSourceValue->setText(
-    joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" : "NONE");
+    joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" :
+    lane ? "LANE" : "NONE");
   if (link_->stopping()) {
     setLamp(ui->runStatePill, "warn", "STOPPING");
-  } else if (nav || link_->missionActive()) {
+  } else if (nav || link_->missionActive() || lane) {
     setLamp(ui->runStatePill, "ok", "AUTO");
   } else if (ui->teleopEnableCheck->isChecked()) {
     setLamp(ui->runStatePill, "ok", "TELEOP");
@@ -339,8 +366,12 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   const QString mission = link_->missionStatus();
-  ui->missionDescLabel->setText(
-    mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+  if (lane) {
+    ui->missionDescLabel->setText("차선 주행: " + link_->laneStatus());
+  } else {
+    ui->missionDescLabel->setText(
+      mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+  }
   showMissionStep(mission);
 }
 
@@ -378,6 +409,16 @@ void MainWindow::showMissionStep(const QString & status)
   }
 }
 
+void MainWindow::setMainView(int index)
+{
+  if (index < 0 || index >= static_cast<int>(main_sources_.size()) || cameras_.empty()) {
+    return;
+  }
+  const auto & source = main_sources_[index];
+  cameras_[0]->setTopic(source.second);
+  cameras_[0]->setName("CAM_MAIN · " + source.first);
+}
+
 void MainWindow::swapMapAndMain()
 {
   map_large_ = !map_large_;
@@ -388,8 +429,9 @@ void MainWindow::swapMapAndMain()
   ui->mapView->setMinimumSize(map_large_ ? QSize(400, 225) : QSize(180, 120));
   ui->viewGrid->removeWidget(large);
   ui->viewGrid->removeWidget(small);
-  ui->viewGrid->addWidget(large, 0, 0, 1, 3);
-  ui->viewGrid->addWidget(small, 1, 1);
+  // 큰 칸: 왼쪽 위 (2열), 작은 칸: 오른쪽 세로 칸 (2행) — mainwindow.ui의 viewGrid 배치와 같게
+  ui->viewGrid->addWidget(large, 0, 0, 1, 2);
+  ui->viewGrid->addWidget(small, 0, 2, 2, 1);
 }
 
 // ============================================================

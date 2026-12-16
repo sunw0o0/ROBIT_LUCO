@@ -24,10 +24,13 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `map_topic`, `plan_topic` | `/map`, `/front/plan` | 지도, Nav2 경로 (방향은 정면 기준) |
 | `cloud_topic` | `/fastlio2/body_cloud_nav` | 라이다 점. 와이파이가 느리면 `""`로 끔 (약 1 MB/s) |
 | `cloud_min_z`, `cloud_max_z` | `0.15`, `0.8` | 표시할 점의 높이 (로봇 바닥 기준) [m] |
-| `main_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_MAIN` 영상 (헤드). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
-| `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목) |
-| `line_image_topic` | `""` | `CAM_LINE` 영상 (아직 카메라 없음) |
+| `head_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_HEAD` 영상 (헤드 원본, 아래 왼쪽 칸). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
+| `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목 원본, 아래 오른쪽 칸) |
 | `map_frame`, `base_frame`, `lio_frame` | `map`, `base_front`, `lio_world` | TF 프레임 |
+| `lane_debug_topic` | `/lane/debug/image/compressed` | 큰 칸 `LANE` 영상 (차선 색 검출) |
+| `main_view` | `lane` | 처음 큰 칸에 보일 영상: `lane`, `arm`, `head` (실행 중에는 큰 칸 위 `VIEW` 목록으로) |
+| `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
+| `odom_frame` | `odom` | 차선 지도 좌표 |
 
 ```bash
 ros2 run luco_monitor luco_monitor --ros-args -p cloud_topic:='""'   # 라이다 점 끄기
@@ -44,6 +47,9 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 
 ## 카메라
 
+- 아래 두 칸은 항상 카메라 원본: 왼쪽 `CAM_HEAD`(헤드), 오른쪽 `CAM_ARM`(손목)
+- 큰 칸 `CAM_MAIN`은 위 `VIEW` 목록으로 고름: `LANE`(차선 색 검출, 기본), `ARM`(매니퓰레이터 쓸 때), `HEAD`
+
 `bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:
 
 ```bash
@@ -54,6 +60,15 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 - 칸 제목에 받는 속도(fps), 마우스를 올리면 토픽 이름. 2초 넘게 영상이 없으면 `NO SIGNAL`
 - 영상이 안 나오면 카메라 로그에서 `Device USB type`이 3.x인지 확인 (2.1이면 케이블 / 포트 교체)
 - 와이파이 사용량은 손목 카메라 1대에 약 0.4 MB/s
+
+## 2D 차선 주행 (lucoCV lane_nav)
+
+`/lane_drive/status` 가 출발 준비 ~ 정리 중이면 (태스크 플래너 `LANE_DRIVE` 또는 `/lane_drive/start`):
+
+- 큰 칸 `CAM_MAIN · LANE` 에서 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 주행 중이 아니면 `NO SIGNAL`
+- `MAP_3D` 에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
+  map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
+- 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
 
 ## 지도 (MAP_3D)
 
