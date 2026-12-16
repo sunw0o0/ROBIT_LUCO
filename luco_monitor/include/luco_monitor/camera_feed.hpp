@@ -21,12 +21,16 @@ public:
 
   // 주기적으로 호출 (10 Hz): 영상이 끊기면 NO SIGNAL, 1초마다 제목의 fps 갱신
   void update();
+  // 구독 토픽 / 칸 제목 바꾸기 (같으면 아무것도 안 함). 예: 차선 주행 중에는 CAM_MAIN 을 차선 디버그 영상으로
+  void setTopic(const std::string & topic);
+  void setName(const QString & name);
 
 private:
   void onImage(const sensor_msgs::msg::CompressedImage & msg);
 
   rclcpp::Node::SharedPtr node_;
   QString name_;
+  std::string topic_;
   QGroupBox * box_;
   QLabel * view_;
   rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr sub_;

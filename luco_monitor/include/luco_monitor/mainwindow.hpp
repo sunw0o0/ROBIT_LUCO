@@ -68,6 +68,7 @@ private:
   std::unique_ptr<RobotLink> link_;
   std::unique_ptr<NavDisplay> nav_display_;
   std::vector<std::unique_ptr<CameraFeed>> cameras_;
+  std::string main_topic_, lane_debug_topic_;   // CAM_MAIN: 평소 헤드 영상, 차선 주행 중 차선 디버그 영상
   QTimer status_timer_;
   bool map_large_ = false;
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)

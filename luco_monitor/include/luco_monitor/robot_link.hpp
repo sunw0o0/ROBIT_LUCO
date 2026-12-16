@@ -37,6 +37,9 @@ public:
   bool navActive() const;
   bool missionActive() const;
   QString missionStatus() const;     // 미션 노드가 없으면 빈 문자열
+  // 2D 차선 주행 (lucoCV lane_drive): /lane_drive/status. 노드가 없으면 빈 문자열
+  QString laneStatus() const;
+  bool laneActive() const;           // 출발 준비 ~ 정리 중 (waiting_start / succeeded / failed 가 아님)
   QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
   bool baseAlive() const;
   bool joystickActive() const;
@@ -64,11 +67,11 @@ private:
   std::vector<NavAction> actions_;
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;
 
-  QString mission_status_, guard_state_;
+  QString mission_status_, guard_state_, lane_status_;
   QElapsedTimer guard_age_, odom_age_, joy_age_;
 
   QTimer timer_;

@@ -11,6 +11,14 @@ namespace
 constexpr qint64 kTfStaleMs = 1000;
 constexpr qint64 kPlanStaleMs = 2000;
 constexpr qint64 kCloudStaleMs = 1500;
+constexpr qint64 kLaneStaleMs = 2000;
+
+// a 기준 자세 b 를 바깥 좌표로 (SE(2) 곱)
+MapView::Pose compose(const MapView::Pose & a, const MapView::Pose & b)
+{
+  const double c = std::cos(a.yaw), s = std::sin(a.yaw);
+  return {a.x + c * b.x - s * b.y, a.y + s * b.x + c * b.y, a.yaw + b.yaw};
+}
 
 double yawOf(const geometry_msgs::msg::Quaternion & q)
 {
@@ -33,6 +41,7 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
   // 로봇 정면 = 카메라 쪽 (base_front, /front/plan: 로봇의 front_drive가 냄). Nav2는 라이다 쪽으로 달림
   base_frame_ = node_->declare_parameter<std::string>("base_frame", "base_front");
   lio_frame_ = node_->declare_parameter<std::string>("lio_frame", "lio_world");
+  odom_frame_ = node_->declare_parameter<std::string>("odom_frame", "odom");   // 차선 지도 좌표
   const auto map_topic = node_->declare_parameter<std::string>("map_topic", "/map");
   const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/front/plan");
   const auto cloud_topic =
@@ -46,6 +55,35 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
     [this](const nav_msgs::msg::OccupancyGrid & m) {onMap(m);});
   plan_sub_ = node_->create_subscription<nav_msgs::msg::Path>(
     plan_topic, rclcpp::QoS(1), [this](const nav_msgs::msg::Path & m) {onPlan(m);});
+  // 2D 차선 주행 (lucoCV lane_nav): 차선 지도 + 본 칸 + 경로. ""면 끔
+  const auto lane_grid_topic =
+    node_->declare_parameter<std::string>("lane_grid_topic", "/lane_grid");
+  const auto lane_known_topic =
+    node_->declare_parameter<std::string>("lane_known_topic", "/lane/known");
+  const auto lane_path_topic =
+    node_->declare_parameter<std::string>("lane_path_topic", "/lane/path");
+  const auto latched = rclcpp::QoS(1).reliable().transient_local();
+  if (!lane_grid_topic.empty()) {
+    lane_grid_sub_ = node_->create_subscription<nav_msgs::msg::OccupancyGrid>(
+      lane_grid_topic, latched, [this](const nav_msgs::msg::OccupancyGrid & m) {
+        lane_grid_ = m;
+        onLaneGrid();
+      });
+  }
+  if (!lane_known_topic.empty()) {
+    lane_known_sub_ = node_->create_subscription<nav_msgs::msg::OccupancyGrid>(
+      lane_known_topic, latched,
+      [this](const nav_msgs::msg::OccupancyGrid & m) {lane_known_ = m;});
+  }
+  if (!lane_path_topic.empty()) {
+    lane_path_sub_ = node_->create_subscription<nav_msgs::msg::Path>(
+      lane_path_topic, rclcpp::QoS(5), [this](const nav_msgs::msg::Path & m) {
+        lane_path_.clear();
+        for (const auto & ps : m.poses) {
+          lane_path_ << QPointF(ps.pose.position.x, ps.pose.position.y);
+        }
+      });
+  }
   if (!cloud_topic.empty()) {
     cloud_sub_ = node_->create_subscription<sensor_msgs::msg::PointCloud2>(
       cloud_topic, rclcpp::SensorDataQoS().keep_last(1),
@@ -71,6 +109,92 @@ void NavDisplay::onMap(const nav_msgs::msg::OccupancyGrid & msg)
   }
   const auto & o = msg.info.origin;
   view_->setMap(image, msg.info.resolution, {o.position.x, o.position.y, yawOf(o.orientation)});
+}
+
+void NavDisplay::onLaneGrid()
+{
+  const auto & g = lane_grid_;
+  const int w = static_cast<int>(g.info.width);
+  const int h = static_cast<int>(g.info.height);
+  if (w <= 0 || h <= 0 || g.data.size() < static_cast<size_t>(w) * h) {
+    return;
+  }
+  const bool has_known = lane_known_.info.width == g.info.width &&
+    lane_known_.info.height == g.info.height && lane_known_.data.size() == g.data.size();
+  QImage image(w, h, QImage::Format_ARGB32);
+  for (int y = 0; y < h; ++y) {
+    auto * line = reinterpret_cast<QRgb *>(image.scanLine(y));
+    for (int x = 0; x < w; ++x) {
+      const size_t i = static_cast<size_t>(y) * w + x;
+      if (g.data[i] >= 50) {
+        line[x] = qRgba(0xff, 0x8c, 0x00, 0xff);                // 차선 벽
+      } else if (has_known && lane_known_.data[i] > 0) {
+        line[x] = qRgba(0x50, 0x90, 0xff, 0x50);                // 본 칸
+      } else {
+        line[x] = qRgba(0, 0, 0, 0);
+      }
+    }
+  }
+  lane_image_ = image;
+  lane_res_ = g.info.resolution;
+  const auto & o = g.info.origin;
+  lane_origin_ = {o.position.x, o.position.y, yawOf(o.orientation)};
+  lane_age_.start();
+}
+
+// 차선 지도 / 경로를 MapView 로. map -> odom 을 알면 map 기준(3D 지도 위), 모르면 odom 기준 화면
+bool NavDisplay::updateLane(bool lane_active)
+{
+  const bool fresh = lane_active && lane_age_.isValid() && lane_age_.elapsed() < kLaneStaleMs &&
+    !lane_image_.isNull();
+  if (!fresh) {
+    if (lane_shown_) {
+      view_->setOverlay(QImage(), lane_res_, {});
+      view_->setMapVisible(true);
+      view_->clearPath();
+      lane_shown_ = false;
+    }
+    return false;
+  }
+  lane_shown_ = true;
+  std::string why;
+  const bool in_map = !stillAtIdentity() &&
+    tf_buffer_.canTransform(map_frame_, odom_frame_, tf2::TimePointZero, &why) &&
+    tf_buffer_.canTransform(map_frame_, base_frame_, tf2::TimePointZero, &why);
+  MapView::Pose T;   // 표시 좌표 <- odom
+  if (in_map) {
+    const auto t = tf_buffer_.lookupTransform(map_frame_, odom_frame_, tf2::TimePointZero).transform;
+    T = {t.translation.x, t.translation.y, yawOf(t.rotation)};
+  } else if (!tf_buffer_.canTransform(odom_frame_, base_frame_, tf2::TimePointZero, &why)) {
+    view_->setNotice("차선 지도: TF odom → base 없음");
+    return true;
+  }
+  view_->setMapVisible(in_map);
+  view_->setOverlay(lane_image_, lane_res_, compose(T, lane_origin_));
+  if (lane_path_.size() > 1) {
+    QPolygonF path;
+    for (const auto & q : lane_path_) {
+      const auto p = compose(T, {q.x(), q.y(), 0.0});
+      path << QPointF(p.x, p.y);
+    }
+    const auto g = compose(T, {lane_path_.back().x(), lane_path_.back().y(), 0.0});
+    const QPointF d = lane_path_.back() - lane_path_[lane_path_.size() - 2];
+    view_->setPath(path, {g.x, g.y, T.yaw + std::atan2(d.y(), d.x())});
+  } else {
+    view_->clearPath();
+  }
+  if (in_map) {
+    return false;   // 로봇 / 라이다 점은 원래대로 map 기준
+  }
+  try {
+    const auto t = tf_buffer_.lookupTransform(odom_frame_, base_frame_, tf2::TimePointZero).transform;
+    view_->setRobot({t.translation.x, t.translation.y, yawOf(t.rotation)}, MapView::RobotState::Ok);
+    view_->setScan({});
+    view_->setNotice("차선 지도 (odom 기준, 3D 위치 추정 없음)");
+  } catch (const tf2::TransformException &) {
+    view_->setNotice("차선 지도: TF odom → base 없음");
+  }
+  return true;
 }
 
 void NavDisplay::onPlan(const nav_msgs::msg::Path & msg)
@@ -137,9 +261,13 @@ bool NavDisplay::stillAtIdentity() const
          std::abs(t.rotation.z) < 1e-9;
 }
 
-void NavDisplay::update(bool nav_active)
+void NavDisplay::update(bool nav_active, bool lane_active)
 {
-  if (!nav_active && plan_age_.isValid() && plan_age_.elapsed() > kPlanStaleMs) {
+  if (updateLane(lane_active)) {
+    localized_ = false;
+    return;
+  }
+  if (!lane_shown_ && !nav_active && plan_age_.isValid() && plan_age_.elapsed() > kPlanStaleMs) {
     view_->clearPath();
     plan_age_.invalidate();
   }

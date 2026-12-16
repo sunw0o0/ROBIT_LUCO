@@ -21,13 +21,17 @@ public:
   NavDisplay(rclcpp::Node::SharedPtr node, MapView * view);
 
   // 주기적으로 호출 (10 Hz). nav_active: Nav2가 주행 중인지 (아니면 지난 경로를 지움)
-  void update(bool nav_active);
+  // lane_active: 2D 차선 주행 중 (lucoCV lane_drive). 차선 지도(/lane_grid)와 경로(/lane/path)를 겹쳐 그림.
+  //   map -> odom TF 가 있으면 3D 지도 위에, 없으면(차선 구역이 3D 지도 밖 등) odom 기준으로 차선 지도만
+  void update(bool nav_active, bool lane_active = false);
   bool localized() const {return localized_;}
 
 private:
   void onMap(const nav_msgs::msg::OccupancyGrid & msg);
   void onPlan(const nav_msgs::msg::Path & msg);
   void onCloud(const sensor_msgs::msg::PointCloud2 & msg);
+  void onLaneGrid();
+  bool updateLane(bool lane_active);   // true: odom 기준 화면을 그렸음 (나머지 갱신 건너뜀)
   bool stillAtIdentity() const;
 
   rclcpp::Node::SharedPtr node_;
@@ -35,12 +39,21 @@ private:
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;
 
-  std::string map_frame_, base_frame_, lio_frame_;
+  std::string map_frame_, base_frame_, lio_frame_, odom_frame_;
   double cloud_min_z_, cloud_max_z_;
 
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr plan_sub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr lane_grid_sub_, lane_known_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr lane_path_sub_;
+  nav_msgs::msg::OccupancyGrid lane_grid_, lane_known_;
+  QImage lane_image_;          // 투명 바탕: 본 칸 옅은 파랑, 벽 주황
+  MapView::Pose lane_origin_;  // odom 기준
+  double lane_res_ = 0.02;
+  QPolygonF lane_path_;        // odom 기준
+  QElapsedTimer lane_age_;
+  bool lane_shown_ = false;
 
   tf2::TimePoint last_tf_stamp_{};
   QElapsedTimer tf_age_;      // 위치(TF)가 마지막으로 바뀐 뒤 지난 시간 (이 PC 시계 -> 로봇과 시계가 달라도 됨)

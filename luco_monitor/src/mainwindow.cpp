@@ -107,6 +107,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     };
   add_camera("main_image_topic", "/head/camera/color/image_raw/compressed", "CAM_MAIN",
     ui->mainViewBox, ui->mainView);
+  main_topic_ = node_->get_parameter("main_image_topic").as_string();
+  // 2D 차선 주행 중에는 CAM_MAIN 을 차선 검출 디버그 영상으로 (lucoCV lane_grid_node, ""면 안 바꿈)
+  lane_debug_topic_ = node_->declare_parameter<std::string>(
+    "lane_debug_topic", "/lane/debug/image/compressed");
   add_camera("line_image_topic", "", "CAM_LINE", ui->lineViewBox, ui->lineView);
   add_camera("arm_image_topic", "/camera/camera/color/image_raw/compressed", "CAM_ARM",
     ui->armViewBox, ui->armView);
@@ -312,7 +316,12 @@ void MainWindow::updateKeyCaps()
 void MainWindow::updateRobotStatus()
 {
   const bool nav = link_->navActive();
-  nav_display_->update(nav);
+  const bool lane = link_->laneActive();
+  nav_display_->update(nav, lane);
+  if (!cameras_.empty() && !lane_debug_topic_.empty()) {
+    cameras_[0]->setTopic(lane ? lane_debug_topic_ : main_topic_);
+    cameras_[0]->setName(lane ? "CAM_MAIN · LANE" : "CAM_MAIN");
+  }
   for (auto & camera : cameras_) {
     camera->update();
   }
@@ -320,10 +329,11 @@ void MainWindow::updateRobotStatus()
   const bool keys = !pressed_keys_.isEmpty();
   const bool joy = link_->joystickActive();   // drive_guard에서 조이스틱이 가장 우선
   ui->driveSourceValue->setText(
-    joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" : "NONE");
+    joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" :
+    lane ? "LANE" : "NONE");
   if (link_->stopping()) {
     setLamp(ui->runStatePill, "warn", "STOPPING");
-  } else if (nav || link_->missionActive()) {
+  } else if (nav || link_->missionActive() || lane) {
     setLamp(ui->runStatePill, "ok", "AUTO");
   } else if (ui->teleopEnableCheck->isChecked()) {
     setLamp(ui->runStatePill, "ok", "TELEOP");
@@ -339,8 +349,12 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   const QString mission = link_->missionStatus();
-  ui->missionDescLabel->setText(
-    mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+  if (lane) {
+    ui->missionDescLabel->setText("차선 주행: " + link_->laneStatus());
+  } else {
+    ui->missionDescLabel->setText(
+      mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+  }
   showMissionStep(mission);
 }
 
