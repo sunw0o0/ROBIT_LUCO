@@ -11,6 +11,7 @@ namespace
 constexpr qint64 kTfStaleMs = 1000;
 constexpr qint64 kPlanStaleMs = 2000;
 constexpr qint64 kCloudStaleMs = 1500;
+constexpr qint64 kCloudHoldMs = 5000;   // 3D 주행이 끝나도 이만큼은 유지 (목표 사이, 재시도 때 구독이 껐다 켜지는 것 방지)
 constexpr qint64 kLaneStaleMs = 2000;
 
 // a 기준 자세 b 를 바깥 좌표로 (SE(2) 곱)
@@ -44,8 +45,9 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
   odom_frame_ = node_->declare_parameter<std::string>("odom_frame", "odom");   // 차선 지도 좌표
   const auto map_topic = node_->declare_parameter<std::string>("map_topic", "/map");
   const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/front/plan");
-  const auto cloud_topic =
-    node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/body_cloud_nav");
+  cloud_topic_ = node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/body_cloud_nav");
+  // false(기본): 3D 주행(Nav2 / 3D Nav 미션) 중에만 라이다 점을 받음. 다른 미션 때 와이파이를 안 씀
+  cloud_always_ = node_->declare_parameter<bool>("cloud_always", false);
   // 로봇 바닥 기준 이 높이의 점만 표시
   cloud_min_z_ = node_->declare_parameter<double>("cloud_min_z", 0.15);
   cloud_max_z_ = node_->declare_parameter<double>("cloud_max_z", 0.8);
@@ -84,10 +86,34 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
         }
       });
   }
-  if (!cloud_topic.empty()) {
-    cloud_sub_ = node_->create_subscription<sensor_msgs::msg::PointCloud2>(
-      cloud_topic, rclcpp::SensorDataQoS().keep_last(1),
-      [this](const sensor_msgs::msg::PointCloud2 & m) {onCloud(m);});
+  setCloudWanted(cloud_always_);
+}
+
+void NavDisplay::setCloudWanted(bool wanted)
+{
+  wanted = wanted || cloud_always_;
+  if (wanted) {
+    cloud_unwanted_.invalidate();
+    if (!cloud_sub_ && !cloud_topic_.empty()) {
+      cloud_sub_ = node_->create_subscription<sensor_msgs::msg::PointCloud2>(
+        cloud_topic_, rclcpp::SensorDataQoS().keep_last(1),
+        [this](const sensor_msgs::msg::PointCloud2 & m) {onCloud(m);});
+      RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 시작: %s", cloud_topic_.c_str());
+    }
+    return;
+  }
+  if (!cloud_sub_) {
+    return;
+  }
+  if (!cloud_unwanted_.isValid()) {
+    cloud_unwanted_.start();
+  }
+  if (cloud_unwanted_.elapsed() >= kCloudHoldMs) {
+    cloud_sub_.reset();
+    cloud_unwanted_.invalidate();
+    cloud_age_.invalidate();
+    view_->setScan({});
+    RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 멈춤 (3D 주행 아님)");
   }
 }
 
