@@ -1,5 +1,6 @@
 #pragma once
 
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -7,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QComboBox>
 #include <QLabel>
+#include <QMap>
 #include <QMainWindow>
 #include <QPushButton>
 #include <QSet>
@@ -57,8 +59,9 @@ private:
 
   void stopAll(const QString & reason);   // 키보드 + Nav2 + 미션 모두 정지
   void updateRobotStatus();               // 10 Hz: 지도, 영상, 상단 상태줄, 하트비트, 미션 글
-  QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_TO_ZONE)
-  void showMissionStep(const QString & status);   // 실행 중인 단계를 굵게
+  QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_3D)
+  void showMissionStep(const QString & state);    // Task Planner 의 지금 단계를 굵게
+  void updateCan();                       // CAN0 탭: /can0/diagnostics (로봇의 can_monitor)
   // 큰 칸(MAIN): VIEW 가 AUTO 면 미션에 맞춰 (3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 = ARM).
   // 지도는 2D(MapView) 또는 RViz (빌드에 rviz_common 이 있을 때, 오른쪽 2D / RVIZ 목록)
   void applyMainView();                   // 10 Hz + 목록을 바꿀 때. 바뀐 게 있을 때만 화면을 바꿈
@@ -70,6 +73,11 @@ private:
   void onGoalPicked(double x, double y, double yaw);
   void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
   void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
+  // ---- 카메라 장착 보정 (CAM CALIB) ----
+  void onCalibClicked(const QString & mode);   // camera / mount / quick (RobotLink::startCalib)
+  void updateCalib();                     // 10 Hz: 상태 글, 재는 중에는 버튼 끄기
+  // ---- 상자 위치추정 (box_pose_node active) ----
+  void updateBoxMode();                   // 10 Hz: 헤드 칸을 검출 디버그 영상으로
 
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
@@ -103,6 +111,20 @@ private:
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
+  QString calib_shown_;      // 상태 글에 보인 /camera_calib/status
+  QElapsedTimer calib_since_;   // 버튼을 누른 뒤 (로봇이 running 을 낼 때까지 버튼을 끔)
+  std::string head_topic_, box_debug_topic_;
+  bool rviz_box_on_ = false;   // RViz 의 BoxCloud / BoxMarkers 를 켰는지
+  bool fitting_ = false;       // fitCameraBoxes 안 (너비를 바꾸면 다시 Resize 가 와서 무한 재귀)
+  int fit_prev_ = -1;          // 바로 전 너비: A -> B -> A 로 오가면 멈춤 (레이아웃 진동)
+
+  // ---- CAN0 탭 ----
+  rclcpp::Subscription<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr can_sub_;
+  diagnostic_msgs::msg::DiagnosticArray::ConstSharedPtr can_msg_;   // 아직 화면에 안 그린 최신 메시지
+  QElapsedTimer can_age_;              // 마지막 수신 후 시간
+  bool can_stale_ = true;              // 화면이 NO DATA 상태인지
+  QMap<QString, int> can_levels_;      // 줄 이름 -> 마지막 level (바뀔 때만 로그)
+  QString can_topic_;
 
   QTimer uptime_timer_;
   QElapsedTimer uptime_;

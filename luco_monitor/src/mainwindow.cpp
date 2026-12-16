@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QSignalBlocker>
 #include <QStyle>
 
@@ -22,6 +23,7 @@ namespace
 {
 constexpr int kTeleopPeriodMs = 50;   // 20 Hz (cmd_vel_timeout 0.5 s보다 충분히 짧게)
 constexpr int kZeroBurstCount = 5;    // 키를 떼면 정지 명령을 5번(0.25 s) 보내고 멈춤
+constexpr qint64 kCanStaleMs = 3000;  // can_monitor는 2 Hz. 이만큼 안 오면 NO DATA
 
 void repolish(QWidget * w)
 {
@@ -119,7 +121,13 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     "arm_image_topic", "/camera/camera/color/image_raw/compressed");
   const auto lane_topic = node_->declare_parameter<std::string>(
     "lane_debug_topic", "/lane/debug/image/compressed");   // 차선 색 검출 영상 (lucoCV lane_grid_node)
-  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic}};
+  // 상자 위치추정(box_pose_node active) 때 헤드 칸에 보일 검출 디버그 영상 (lucoCV box_pose)
+  box_debug_topic_ = node_->declare_parameter<std::string>(
+    "box_debug_topic", "/box_pose_node/debug/compressed");
+  head_topic_ = head_topic;
+  // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
+  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
+    {"BOX", box_debug_topic_}};
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, "", "MAIN", ui->mainViewBox, ui->mainView));   // 토픽은 applyMainView 가 정함
   cameras_.push_back(std::make_unique<CameraFeed>(
@@ -147,8 +155,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setObjectName("mainViewCombo");
   view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
   view_combo_->setToolTip(
-    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
-    "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서");
+    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 상자 위치추정 = BOX,\n"
+    "      그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
+    "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치");
   view_combo_->addItem("AUTO");
   view_combo_->addItem("MAP");
 #ifdef LUCO_WITH_RVIZ
@@ -195,16 +205,41 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   // RViz(Ogre) 화면은 창이 실제로 뜬 뒤에 만들어야 그려짐 -> 이벤트 루프가 돌 때
   QTimer::singleShot(0, this, [this]() {applyMainView();});
 
+  // ---- CAN0 탭: 로봇에서 sunwoo_bringup can_monitor 가 보내는 진단 ----
+  can_topic_ = QString::fromStdString(
+    node_->declare_parameter<std::string>("can_diag_topic", "/can0/diagnostics"));
+  if (!can_topic_.isEmpty()) {
+    can_sub_ = node_->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+      can_topic_.toStdString(), 10,
+      [this](diagnostic_msgs::msg::DiagnosticArray::ConstSharedPtr m) {
+        can_msg_ = std::move(m);
+        can_age_.start();
+      });
+  }
+  ui->canStatePill->setToolTip(can_topic_.isEmpty() ? QString("can_diag_topic 꺼짐") :
+    "구독: " + can_topic_ + "\n로봇에서: ros2 launch sunwoo_bringup can_monitor.launch.py");
+
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
+
+  // ---- 카메라 장착 보정 (CAM CALIB) ----
+  for (auto [button, mode] : {std::pair{ui->calibAngleButton, "camera"},
+      std::pair{ui->calibAxisButton, "mount"}, std::pair{ui->calibQuickButton, "quick"}})
+  {
+    button->setFocusPolicy(Qt::NoFocus);   // WASD 키를 버튼이 먹지 않게
+    const QString m = mode;
+    connect(button, &QPushButton::clicked, this, [this, m]() {onCalibClicked(m);});
+  }
+  updateCalib();
 
   // ---- 버튼 ----
   connect(ui->stopButton, &QPushButton::clicked, this, [this]() {
       ui->teleopEnableCheck->setChecked(false);
       stopAll("STOP button");
     });
+  // START: Task Planner 로 미션 처음부터 끝까지 (GRASP_SUPPLY -> LANE_DRIVE -> NAV_3D -> VICTIM_BOX)
   connect(ui->startButton, &QPushButton::clicked, this, [this]() {link_->startMission();});
-  // 단계별 실행: 목록에서 고른 단계만 (첫 줄 IDLE, 마지막 줄 DONE은 실행할 것이 없음)
+  // 단계별 실행: 목록에서 고른 단계만 실행하고 멈춤 (첫 줄 IDLE, 마지막 줄 DONE은 실행할 것이 없음)
   for (int row = 1; row < ui->missionStepList->count() - 1; ++row) {
     link_->addStep(stepName(row));
   }
@@ -215,21 +250,23 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(ui->stepButton, &QPushButton::clicked, this, [this]() {
       link_->runStep(stepName(ui->missionStepList->currentRow()));
     });
-  // TODO: Task Planner와 연결되면 서비스/토픽 호출로 바꾸기
+  // TODO: Task Planner 에 일시정지가 생기면 연결
   connect(ui->pauseButton, &QPushButton::clicked, this, [this]() {
-      logEvent("WARN", "PAUSE pressed (task planner not connected)");
+      logEvent("WARN", "PAUSE: Task Planner 에 일시정지 없음 (STOP 또는 RESET 사용)");
     });
-  connect(ui->resetButton, &QPushButton::clicked, this, [this]() {
-      logEvent("WARN", "RESET pressed (task planner not connected)");
-    });
+  // 진행 글이 길어도 MISSION 칸이 넓어지지 않게 (넘치면 잘림, 마우스를 올리면 전체). 안 하면 큰 칸이 줄어듦
+  ui->missionDescLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  ui->missionStateLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  // RESET: Task Planner 취소 (실행 중이면 그 모듈도 취소, FAILED -> IDLE)
+  connect(ui->resetButton, &QPushButton::clicked, this, [this]() {link_->resetPlanner();});
 
   logEvent("INFO", QString("monitor started  node=%1  domain=%2").arg(node_name, domain_text));
   RCLCPP_INFO(node_->get_logger(), "LUCO monitor started (cmd_vel: %s)", topic.c_str());
 
   // TODO: 여기에 토픽 구독을 추가해서 화면을 갱신하세요.
-  //  예) Task Planner 상태 → missionStateLabel, missionStepList, missionProgress
+  //  예) Task Planner 상태 → updateRobotStatus() 에서 /task_planner/state, detail 로 채움 (완료)
   //      하트비트   → setLamp(ui->hbArm, "ok", "ARM")
-  //      CAN        → setTableRow(ui->canTable, 0, {"VESC_L", "110/0x6E", "50.0", "18", "OK"})
+  //      CAN        → updateCan() 에서 /can0/diagnostics 로 채움 (로봇: sunwoo_bringup can_monitor)
   //      Dynamixel  → setTableRow(ui->dxlTable, 4, {"J5", "15", "TIMEOUT", "--", "--", "--", "-"}, true)
 }
 
@@ -247,6 +284,8 @@ bool MainWindow::eventFilter(QObject * obj, QEvent * event)
 {
   if (obj == ui->lineViewBox && event->type() == QEvent::Resize) {
     fitCameraBoxes();
+  } else if (obj == this && event->type() == QEvent::Resize) {
+    fit_prev_ = -1;   // 창 크기가 바뀌면 다시 맞춤
   }
   const bool is_key_event =
     event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease;
@@ -337,7 +376,7 @@ void MainWindow::publishTeleop()
 
   // Nav2 주행 중에 키를 누르면: 같은 토픽에 명령이 섞이지 않게 Nav2와 미션을 먼저 취소하고,
   // 취소가 확인될 때까지는 0만 보냄. 확인되면(키를 계속 누르고 있으면) 키보드 명령을 보냄
-  const bool nav_busy = link_->navActive() || link_->missionActive();
+  const bool nav_busy = link_->navActive() || link_->missionActive() || link_->plannerActive();
   if (!pressed_keys_.isEmpty() && nav_busy && !link_->stopping()) {
     logEvent("WARN", "키보드 조종 -> Nav2 / 미션 취소");
     link_->stopAll();
@@ -422,9 +461,12 @@ void MainWindow::updateRobotStatus()
   ui->driveSourceValue->setText(
     joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" :
     lane ? "LANE" : "NONE");
-  if (link_->stopping()) {
+  const QString planner = link_->plannerState();
+  if (planner == "ESTOP") {
+    setLamp(ui->runStatePill, "error", "E-STOP");
+  } else if (link_->stopping()) {
     setLamp(ui->runStatePill, "warn", "STOPPING");
-  } else if (nav || link_->missionActive() || lane) {
+  } else if (nav || link_->missionActive() || lane || link_->plannerActive()) {
     setLamp(ui->runStatePill, "ok", "AUTO");
   } else if (ui->teleopEnableCheck->isChecked()) {
     setLamp(ui->runStatePill, "ok", "TELEOP");
@@ -433,6 +475,11 @@ void MainWindow::updateRobotStatus()
   }
 
   setLamp(ui->hbBase, link_->baseAlive() ? "ok" : "off", "BASE");
+  setLamp(ui->hbPlanner, planner.isEmpty() ? "off" : planner == "FAILED" ? "warn" :
+    planner == "ESTOP" ? "error" : "ok", "PLANNER");
+  const int estop = link_->estop();
+  setLamp(ui->estopPill, estop < 0 ? "off" : estop > 0 ? "error" : "ok",
+    estop < 0 ? "N/A" : estop > 0 ? "PRESSED" : "OK");
   setLamp(ui->hbNav, nav_display_->localized() ? "ok" : "off", "NAV3D");
   const QString guard = link_->guardState();
   const bool guard_fault = guard == "STOP" || guard == "LOCKOUT";
@@ -440,17 +487,142 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   updateGoto();
+  updateCalib();
+  updateBoxMode();
+  // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
+  //   (LANE_DRIVE 중이면 차선 상태, NAV_3D 중이면 3D 미션 상태도 같이)
   const QString mission = link_->missionStatus();
+  QString desc;
   if (!link_->gotoState().isEmpty()) {
-    ui->missionDescLabel->setText("GOTO: " + link_->gotoState());
-  } else if (lane) {
-    ui->missionDescLabel->setText("차선 주행: " + link_->laneStatus());
+    desc = "GOTO: " + link_->gotoState();
+  } else if (planner.isEmpty()) {
+    desc = "Task Planner 없음";
+    if (lane) {
+      desc += "  |  차선 주행: " + link_->laneStatus();
+    } else if (!mission.isEmpty()) {
+      desc += "  |  3D 미션: " + mission;
+    } else if (nav) {
+      desc += "  |  Nav2 주행 중";
+    }
   } else {
-    ui->missionDescLabel->setText(
-      mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
+    desc = link_->plannerDetail().isEmpty() ? QString("대기 중") : link_->plannerDetail();
+    if (planner == "LANE_DRIVE" && !link_->laneStatus().isEmpty()) {
+      desc += "  |  차선 주행: " + link_->laneStatus();
+    } else if (planner == "NAV_3D" && !mission.isEmpty()) {
+      desc += "  |  3D 미션: " + mission;
+    }
   }
-  if (link_->gotoState().isEmpty()) {
-    showMissionStep(mission);   // GOTO 는 미션 단계 목록과 별개
+  ui->missionDescLabel->setText(desc);
+  ui->missionDescLabel->setToolTip(desc);
+  ui->missionTimeLabel->setText(planner.isEmpty() ? QString("--") :
+    QString("%1 s").arg(link_->plannerStateMs() / 1000.0, 0, 'f', 1));
+  ui->missionRetryLabel->setText("--");   // Task Planner 가 재시도 횟수를 내지 않음
+  showMissionStep(planner);   // 단계 목록 = Task Planner 단계 (GOTO 는 별개)
+  updateCan();
+}
+
+void MainWindow::updateCan()
+{
+  using diagnostic_msgs::msg::DiagnosticStatus;
+  QTableWidget * table = ui->canTable;
+  const auto row_of = [table](const QString & name) {
+      for (int r = 0; r < table->rowCount(); ++r) {
+        const auto * item = table->item(r, 0);
+        if (item != nullptr && item->text() == name) {
+          return r;
+        }
+      }
+      return -1;
+    };
+
+  // 메시지가 끊김: 표를 비우고 NO DATA
+  if (!can_age_.isValid() || can_age_.elapsed() > kCanStaleMs) {
+    if (!can_stale_) {
+      can_stale_ = true;
+      can_levels_.clear();
+      for (int r = 0; r < table->rowCount(); ++r) {
+        const auto * item = table->item(r, 0);
+        const auto * id = table->item(r, 1);
+        setTableRow(table, r, {item ? item->text() : "--", id ? id->text() : "-", "--", "--", "--"});
+        for (int col = 0; col < table->columnCount(); ++col) {
+          if (auto * it = table->item(r, col)) {it->setToolTip(QString());}
+        }
+      }
+      ui->canBusStats->setText("state --   tx_err --   rx_err --   bus_off --");
+      if (can_age_.isValid()) {
+        logEvent("WARN", "CAN: " + can_topic_ + " 수신 끊김 (로봇 can_monitor 확인)");
+      }
+    }
+    setLamp(ui->canStatePill, "off", "NO DATA");
+    return;
+  }
+  if (!can_msg_) {
+    return;   // 새 메시지 없음 (이미 그림)
+  }
+  const auto msg = std::move(can_msg_);   // can_msg_는 비워짐 -> 다음 메시지 올 때까지 다시 안 그림
+  can_stale_ = false;
+
+  int worst = DiagnosticStatus::OK;
+  QString worst_text;
+  for (const auto & st : msg->status) {
+    const QString full = QString::fromStdString(st.name);
+    const QString name = full.section(": ", -1);   // "can0: VESC_L" -> "VESC_L"
+    QMap<QString, QString> kv;
+    QStringList tip;
+    for (const auto & v : st.values) {
+      kv[QString::fromStdString(v.key)] = QString::fromStdString(v.value);
+      tip << QString::fromStdString(v.key + " = " + v.value);
+    }
+    const QString message = QString::fromStdString(st.message);
+    const int level = st.level;
+
+    const int row = row_of(name);
+    if (row >= 0) {
+      QStringList cells;
+      if (name == "BUS") {
+        // RX [Hz] 칸 = 버스 전체 수신 프레임/s
+        cells = QStringList{name, "-", kv.value("rx_fps", "--"), "--", kv.value("state", message)};
+      } else {
+        const int id = kv.value("id", QString::fromStdString(st.hardware_id)).toInt();
+        cells = QStringList{name, QString("%1/0x%2").arg(id).arg(QString::number(id, 16).toUpper().rightJustified(2, '0')),
+          kv.value("rx_hz", "--"), kv.value("last_ms", "--"), message};
+      }
+      setTableRow(table, row, cells, level >= DiagnosticStatus::ERROR);
+      for (int col = 0; col < table->columnCount(); ++col) {
+        if (auto * it = table->item(row, col)) {it->setToolTip(tip.join("\n"));}
+      }
+    }
+
+    if (name == "BUS") {
+      ui->canBusStats->setText(
+        QString("state %1   tx_err %2   rx_err %3   bus_off %4   drop %5")
+        .arg(kv.value("state", "--"), kv.value("tx_errors", "--"), kv.value("rx_errors", "--"),
+        kv.value("bus_off", "--"), kv.value("rx_dropped", "--")));
+    }
+
+    if (level > worst && level != DiagnosticStatus::STALE) {
+      worst = level;
+      worst_text = name == "BUS" ? message : name + " " + message;
+    }
+    const int prev = can_levels_.value(full, -1);
+    if (prev != level) {
+      if (level >= DiagnosticStatus::ERROR) {
+        logEvent("ERROR", "CAN " + name + ": " + message);
+      } else if (level == DiagnosticStatus::WARN) {
+        logEvent("WARN", "CAN " + name + ": " + message);
+      } else if (prev >= DiagnosticStatus::WARN) {
+        logEvent("INFO", "CAN " + name + ": 복구 (" + message + ")");
+      }
+      can_levels_[full] = level;
+    }
+  }
+
+  if (worst >= DiagnosticStatus::ERROR) {
+    setLamp(ui->canStatePill, "error", worst_text);
+  } else if (worst == DiagnosticStatus::WARN) {
+    setLamp(ui->canStatePill, "warn", worst_text);
+  } else {
+    setLamp(ui->canStatePill, "ok", "LINK UP");
   }
 }
 
@@ -460,43 +632,55 @@ QString MainWindow::stepName(int row) const
   return item == nullptr ? QString() : item->text().simplified().section(' ', 1, 1);
 }
 
-void MainWindow::showMissionStep(const QString & status)
+void MainWindow::showMissionStep(const QString & state)
 {
-  QString name;
-  if (status.isEmpty() || status == "waiting_start") {
-    name = "IDLE";
-  } else if (status == "localizing" || status == "waiting_nav") {
-    name = "PRECHECK";
-  } else if (status.startsWith("navigating")) {
-    name = "NAV_TO_ZONE";
-  } else {
-    return;   // succeeded / failed: 마지막으로 실행한 단계를 그대로 표시
+  // state = Task Planner 상태 (IDLE / 단계 이름 / DONE / FAILED / ESTOP), 플래너가 없으면 빈 문자열
+  if (state == "FAILED" || state == "ESTOP") {
+    // 멈춘 단계를 굵게 그대로 두고 상태만 표시
+    ui->missionStateLabel->setText(
+      QString("%1  (S%2 %3)").arg(state).arg(mission_row_).arg(stepName(mission_row_)));
+    return;
   }
+  const QString name = state.isEmpty() ? QString("IDLE") : state;
   for (int row = 0; row < ui->missionStepList->count(); ++row) {
-    if (stepName(row) != name || row == mission_row_) {
+    if (stepName(row) != name) {
       continue;
     }
-    for (int r : {mission_row_, row}) {
-      QFont f = ui->missionStepList->item(r)->font();
-      f.setBold(r == row);
-      ui->missionStepList->item(r)->setFont(f);
+    if (row != mission_row_) {
+      for (int r : {mission_row_, row}) {
+        QFont f = ui->missionStepList->item(r)->font();
+        f.setBold(r == row);
+        ui->missionStepList->item(r)->setFont(f);
+      }
+      mission_row_ = row;
+      ui->missionProgress->setValue(row);
     }
-    mission_row_ = row;
     ui->missionStateLabel->setText(QString("S%1  %2").arg(row).arg(name));
-    ui->missionProgress->setValue(row);
     return;
   }
 }
 
 QString MainWindow::autoMainView() const
 {
+  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도.
+  // 팔 단계는 아래: 상자 위치추정 중이면 BOX, 아니면 ROBOT
+  const QString stage = link_->plannerState();
+  if (stage == "LANE_DRIVE") {
+    return "LANE";
+  }
+  if (stage == "NAV_3D") {
+    return "MAP";
+  }
   if (link_->laneActive()) {
     return "LANE";
   }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
   }
-  if (link_->missionActive()) {
+  if (link_->boxActive()) {
+    return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)
+  }
+  if (link_->missionActive() || stage == "GRASP_SUPPLY" || stage == "VICTIM_BOX") {
     // 3D 주행이 아닌 미션 단계 (팔 준비, 파지 등): RViz 로봇 모델. RViz 가 없으면 손목 카메라
     return rviz_failed_ || view_combo_->findText("ROBOT") < 0 ? "ARM" : "ROBOT";
   }
@@ -517,12 +701,16 @@ void MainWindow::applyMainView()
   const QString view = is_auto ? autoMainView() : view_combo_->currentText();
   QString view_name = view;
   bool want_rviz = false;
+  bool rviz_ok = false;      // RViz 화면을 쓸 수 있음
 #ifdef LUCO_WITH_RVIZ
+  rviz_ok = !rviz_failed_;
   // ROBOT 은 늘 RViz (2D 지도로는 팔을 못 보여 줌). RViz 를 못 만들었으면 손목 카메라
   if (view == "ROBOT" && rviz_failed_) {
     view_name = "ARM";
   }
-  want_rviz = (view_name == "ROBOT" || map_combo_->currentIndex() == 1) && !rviz_failed_;
+  // BOX 도 늘 RViz (상자 + 점군)
+  want_rviz = (view_name == "ROBOT" || view_name == "BOX" || map_combo_->currentIndex() == 1) &&
+    !rviz_failed_;
   map_combo_->setVisible(view_name == "MAP");
 #endif
   if (view_name == main_shown_ && is_auto == main_auto_ && want_rviz == want_rviz_) {
@@ -534,7 +722,8 @@ void MainWindow::applyMainView()
   want_rviz_ = want_rviz;
   const QString suffix = is_auto ? "  (AUTO)" : "";
 
-  const bool map = view_name == "MAP" || view_name == "ROBOT";   // RViz / 2D 지도 칸
+  // RViz / 2D 지도 칸. BOX 는 RViz 가 없으면 영상 (상자 디버그)
+  const bool map = view_name == "MAP" || view_name == "ROBOT" || (view_name == "BOX" && rviz_ok);
   if (map) {
     cameras_[0]->setName("MAIN · " + view_name + suffix);
     cameras_[0]->setTopic("");   // 지도일 때는 영상 구독을 없앰 (와이파이 절약)
@@ -554,11 +743,21 @@ void MainWindow::applyMainView()
   rviz_shown_ = want_rviz && rviz_view_ != nullptr;
   if (rviz_view_ != nullptr) {
     rviz_view_->setVisible(map && rviz_shown_);
-    // MAP <-> ROBOT 사이에서만 시점을 바꿈 (같은 보기에서 사용자가 돌려 놓은 시점은 그대로)
+    // MAP <-> ROBOT <-> BOX 사이에서만 시점을 바꿈 (같은 보기에서 사용자가 돌려 놓은 시점은 그대로)
+    const bool box = map && rviz_shown_ && view_name == "BOX";
     if (map && (view_name != before || rviz_view_just_made_)) {
-      rviz_view_->setViewPreset(view_name == "ROBOT" ? "Robot" : "Map");
+      // BOX 는 로봇 기준 (상자 단계에선 위치추정(map)이 꺼져 있을 수 있음)
+      rviz_view_->setFixedFrame(QString::fromStdString(
+        node_->get_parameter(box ? "base_frame" : "map_frame").as_string()));
+      rviz_view_->setViewPreset(
+        view_name == "ROBOT" ? "Robot" : view_name == "BOX" ? "Box" : "Map");
     }
     rviz_view_just_made_ = false;
+    if (box != rviz_box_on_) {   // 상자 점군 / 마커는 BOX 화면일 때만 받음 (와이파이 절약)
+      rviz_box_on_ = box;
+      rviz_view_->setDisplayEnabled("BoxCloud", box);
+      rviz_view_->setDisplayEnabled("BoxMarkers", box);
+    }
   }
 #endif
   ui->mapView->setVisible(map && !rviz_shown_);
@@ -571,7 +770,8 @@ void MainWindow::applyMainView()
 void MainWindow::onGotoToggled(bool on)
 {
   if (on) {
-    if (link_->missionActive() && !link_->gotoActive()) {
+    // Task Planner 가 다른 단계(차선, 팔)를 돌리는 중이어도 안 됨: GOTO 가 Nav2 로 따로 움직임
+    if ((link_->missionActive() && !link_->gotoActive()) || link_->plannerActive()) {
       logEvent("WARN", "GOTO: 미션 실행 중. 끝나거나 STOP 한 뒤에");
       goto_button_->setChecked(false);
       return;
@@ -702,10 +902,105 @@ void MainWindow::createRviz()
   rviz_view_->setDisplayTopic("LanePath", param("lane_path_topic"));
   rviz_view_->setDisplayEnabled("LidarCloud", false);
   rviz_cloud_on_ = false;
+  rviz_view_->setDisplayTopic("BoxCloud", QString::fromStdString(
+    node_->declare_parameter<std::string>("box_cloud_topic", "/box_pose_node/cloud")));
+  rviz_view_->setDisplayTopic("BoxMarkers", QString::fromStdString(
+    node_->declare_parameter<std::string>("box_markers_topic", "/box_pose_node/markers")));
+  rviz_view_->setDisplayEnabled("BoxCloud", false);
+  rviz_view_->setDisplayEnabled("BoxMarkers", false);
+  rviz_box_on_ = false;
   rviz_view_->setGoalTool(goto_button_->isChecked());
   rviz_view_just_made_ = true;
   logEvent("INFO", "RViz 화면 시작: " + config);
 #endif
+}
+
+// ============================================================
+// 카메라 장착 보정 (CAM CALIB): 로봇 camera_calib_tf 가 pan_node 를 켜서 돌리며 잼
+// ============================================================
+
+void MainWindow::onCalibClicked(const QString & mode)
+{
+  if (!link_->calibAvailable(mode)) {
+    link_->startCalib(mode);   // 없다고 로그를 남김
+    return;
+  }
+  const bool pan = mode != "quick";
+  const QString what = mode == "camera" ? "ANGLE (카메라 각도)" :
+    mode == "mount" ? "AXIS+ANGLE (pan 축 + 카메라 각도)" : "ANGLE (지금 pan 그대로)";
+  const auto answer = QMessageBox::question(this, "카메라 장착 보정",
+      QString("%1 보정을 시작할까요?\n\n"
+      "- 로봇을 평평한 바닥에 두고 카메라 앞 1 m 를 비워 주세요 (테이프는 괜찮음)\n"
+      "%2"
+      "- 결과가 저장되면 바로 TF 에 들어갑니다 (차선 / 상자 계산에 적용)")
+      .arg(what, pan ? "- 카메라가 좌우로 ±40° 돌아갑니다 (pan_node 를 켰다가 가운데로 두고 끔, 15~40 초)\n" :
+      "- pan 을 돌리지 않습니다 (약 10~20 초)\n"),
+      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (answer != QMessageBox::Yes) {
+    return;
+  }
+  logEvent("INFO", "보정 시작: " + what);
+  calib_since_.start();
+  link_->startCalib(mode);
+  updateCalib();
+}
+
+void MainWindow::updateCalib()
+{
+  const QString status = link_->calibStatus();
+  const bool running = status.startsWith("running");
+  // 버튼을 누른 뒤 로봇이 running 을 낼 때까지 (최대 3초) 다시 못 누르게
+  if (running || (calib_since_.isValid() && calib_since_.elapsed() > 3000)) {
+    calib_since_.invalidate();
+  }
+  const bool busy = running || calib_since_.isValid();
+  for (QPushButton * b : {ui->calibAngleButton, ui->calibAxisButton, ui->calibQuickButton}) {
+    if (b->isEnabled() == busy) {
+      b->setEnabled(!busy);
+    }
+  }
+  if (status == calib_shown_ && !ui->calibStatusLabel->text().isEmpty()) {
+    return;
+  }
+  calib_shown_ = status;
+  QString detail = status.section(':', 1, -1).trimmed();
+  QString state = "off";
+  QString text;
+  if (status.isEmpty()) {
+    text = "camera_calib_tf 없음";
+  } else if (running) {
+    state = "warn";
+    text = "재는 중" + (detail.isEmpty() ? QString("...") : ": " + detail);
+  } else if (status.startsWith("saved")) {
+    state = "ok";
+    text = "저장 → TF 적용\n" + detail.replace("_correction_deg", "");
+  } else if (status.startsWith("ok")) {
+    state = "ok";
+    text = "OK: " + detail;
+  } else if (status.startsWith("not_saved")) {
+    state = "error";
+    text = "저장 안 함: " + detail;
+  } else if (status.startsWith("failed")) {
+    state = "error";
+    text = "실패: " + detail;
+  } else {
+    text = status;
+  }
+  setLamp(ui->calibStatusLabel, state, text);
+  ui->calibStatusLabel->setToolTip(status.isEmpty() ?
+    "로봇에서 camera_calib_tf 가 안 보임 (lane_nav.launch.py calib_tf / bringup lane_calib_tf)" :
+    "/camera_calib/status: " + status);
+}
+
+// ============================================================
+// 상자 위치추정: box_pose_node 가 active 면 헤드 칸 = 검출 디버그 영상, AUTO 큰 칸 = BOX (RViz)
+// ============================================================
+
+void MainWindow::updateBoxMode()
+{
+  const bool box = link_->boxActive() && !box_debug_topic_.empty();
+  cameras_[1]->setName(box ? "CAM_HEAD · BOX DEBUG" : "CAM_HEAD");
+  cameras_[1]->setTopic(box ? box_debug_topic_ : head_topic_);
 }
 
 // ============================================================
@@ -718,10 +1013,17 @@ void MainWindow::fitCameraBoxes()
   // (높이는 창 크기로 정해짐). 나머지 너비는 가운데 큰 칸
   const int frame = ui->lineViewBox->width() - ui->lineView->width();   // 테두리 + 여백
   const int width = static_cast<int>(std::lround(ui->lineView->height() * camera_aspect_)) + frame;
-  if (std::abs(ui->lineViewBox->width() - width) > 1) {
-    ui->lineViewBox->setFixedWidth(width);
-    ui->armViewBox->setFixedWidth(width);
+  // 너비를 바꾸면 레이아웃이 다시 돌아 영상 칸 높이가 바뀌고 다시 여기로 옴 -> 안에서는 무시,
+  // 두 너비를 번갈아 오가면(진동) 멈춤. 안 막으면 화면 크기에 따라 시작하자마자 스택이 넘쳐 죽음
+  const int current = ui->lineViewBox->width();
+  if (fitting_ || std::abs(current - width) <= 1 || std::abs(width - fit_prev_) <= 1) {
+    return;
   }
+  fitting_ = true;
+  fit_prev_ = current;
+  ui->lineViewBox->setFixedWidth(width);
+  ui->armViewBox->setFixedWidth(width);
+  fitting_ = false;
 }
 
 void MainWindow::setLamp(QLabel * label, const QString & state, const QString & text)

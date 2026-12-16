@@ -6,6 +6,7 @@
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
@@ -18,7 +19,7 @@
 #include <string>
 #include <vector>
 
-// 로봇 상태 구독 + 정지(Nav2, 미션 취소) + 미션 시작
+// 로봇 상태 구독 + 정지(Task Planner, Nav2, 3D 미션 취소) + Task Planner 시작
 class RobotLink : public QObject
 {
   Q_OBJECT
@@ -26,13 +27,14 @@ class RobotLink : public QObject
 public:
   explicit RobotLink(rclcpp::Node::SharedPtr node, QObject * parent = nullptr);
 
-  // Nav2 목표와 미션을 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
+  // Task Planner, 3D 미션, Nav2 목표를 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
   // 그동안 stopping() == true 이고, 호출한 쪽은 속도 0을 계속 보내야 함
   void stopAll();
-  void startMission();   // /mission/start: 처음부터
-  // 한 단계만 실행: /mission/step/<소문자 이름> (std_srvs/Trigger). 서비스를 만든 노드가 있어야 함
+  void startMission();   // /task_planner/start: 처음부터 끝까지 (GRASP_SUPPLY -> ... -> VICTIM_BOX)
+  // 한 단계만 실행하고 멈춤: /task_planner/step/<소문자 이름> (std_srvs/Trigger)
   void addStep(const QString & name);
   void runStep(const QString & name);
+  void resetPlanner();   // /task_planner/cancel: 실행 중 / FAILED -> IDLE
   // GOTO (지도에서 찍은 곳으로, 미션 목록과 별개): /mission/goto/start 로 위치추정 + Nav2 를 켜고,
   // 준비되면(gotoState() == "ready") sendGoto 로 목표. 도착하면 로봇이 스택을 끔. 취소는 stopAll
   void startGoto();
@@ -51,8 +53,27 @@ public:
   QString laneStatus() const;
   bool laneActive() const;           // 출발 준비 ~ 정리 중 (waiting_start / succeeded / failed 가 아님)
   QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
+  // 카메라 장착 보정 (lucoCV lane_nav camera_calib_tf, 로봇이 pan_node 를 켜서 돌리며 잼):
+  //  mode "camera" = 각도 (/camera_calib_tf/calibrate_camera, pan 축 보정은 그대로)
+  //       "mount"  = 축 + 각도 (/camera_calib_tf/calibrate_mount)
+  //       "quick"  = 지금 pan 그대로 각도만 (/camera_calib_tf/calibrate, pan_node 안 켬)
+  void startCalib(const QString & mode);
+  bool calibAvailable(const QString & mode) const;   // 서비스가 있음
+  // /camera_calib/status: running[: 단계] / ok: .. / saved: .. / not_saved: .. / failed: ..
+  // camera_calib_tf 가 없으면 빈 문자열
+  QString calibStatus() const;
+  bool calibRunning() const;
+  // 상자 위치추정 중 (lucoCV box_pose_node 가 active, /box_pose_node/state)
+  bool boxActive() const;
   bool baseAlive() const;
   bool joystickActive() const;
+  // Task Planner 상태 (IDLE / 단계 이름 / DONE / FAILED / ESTOP). 플래너가 안 떠 있으면 빈 문자열
+  QString plannerState() const;
+  QString plannerDetail() const {return planner_detail_;}
+  bool plannerActive() const;        // 단계를 실행 중
+  qint64 plannerStateMs() const;     // 지금 Task Planner 상태가 된 뒤 지난 시간 [ms]
+  // /estop (Bool, planner 와 같은 토픽): -1 = 보내는 노드 없음, 0 = 풀림, 1 = 눌림
+  int estop() const;
 
 signals:
   void log(const QString & level, const QString & text);
@@ -76,8 +97,18 @@ private:
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_;
+  rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_state_sub_, planner_detail_sub_;
+  QString planner_state_, planner_detail_;
+  QElapsedTimer planner_age_, planner_since_;
+  rclcpp::Client<Trigger>::SharedPtr lane_cancel_;   // planner 없이 /lane_drive/start 로 시작한 차선 주행도 STOP
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
+  bool estop_pressed_ = false;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
+  std::map<QString, rclcpp::Client<Trigger>::SharedPtr> calib_;   // mode -> 서비스
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr calib_sub_, box_sub_;
+  QString calib_status_, box_state_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;
