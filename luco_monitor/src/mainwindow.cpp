@@ -125,6 +125,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   box_debug_topic_ = node_->declare_parameter<std::string>(
     "box_debug_topic", "/box_pose_node/debug/compressed");
   head_topic_ = head_topic;
+  lane_topic_ = lane_topic;
   // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
   main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
     {"BOX", box_debug_topic_}};
@@ -451,6 +452,7 @@ void MainWindow::updateRobotStatus()
   }
 #endif
   nav_display_->update(nav, lane);
+  updateLaneMode();
   applyMainView();
   for (auto & camera : cameras_) {
     camera->update();
@@ -488,7 +490,7 @@ void MainWindow::updateRobotStatus()
 
   updateGoto();
   updateCalib();
-  updateBoxMode();
+  updateHeadView();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
   //   (LANE_DRIVE 중이면 차선 상태, NAV_3D 중이면 3D 미션 상태도 같이)
   const QString mission = link_->missionStatus();
@@ -662,17 +664,12 @@ void MainWindow::showMissionStep(const QString & state)
 
 QString MainWindow::autoMainView() const
 {
-  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도.
+  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 / 3D = 지도.
+  // 차선 주행 중엔 지도가 2D 로 바뀌고(차선 지도 겹침, updateLaneMode) 차선 검출 영상은 헤드 칸에.
   // 팔 단계는 아래: 상자 위치추정 중이면 BOX, 아니면 ROBOT
   const QString stage = link_->plannerState();
-  if (stage == "LANE_DRIVE") {
-    return "LANE";
-  }
-  if (stage == "NAV_3D") {
+  if (laneMode() || stage == "NAV_3D") {
     return "MAP";
-  }
-  if (link_->laneActive()) {
-    return "LANE";
   }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
@@ -996,11 +993,45 @@ void MainWindow::updateCalib()
 // 상자 위치추정: box_pose_node 가 active 면 헤드 칸 = 검출 디버그 영상, AUTO 큰 칸 = BOX (RViz)
 // ============================================================
 
-void MainWindow::updateBoxMode()
+bool MainWindow::laneMode() const
 {
+  return link_->plannerState() == "LANE_DRIVE" || link_->laneActive();
+}
+
+void MainWindow::updateHeadView()
+{
+  // 차선 주행 중: 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 큰 칸은 2D 지도
+  if (lane_mode_ && !lane_topic_.empty()) {
+    cameras_[1]->setName("CAM_HEAD · LANE");
+    cameras_[1]->setTopic(lane_topic_);
+    return;
+  }
   const bool box = link_->boxActive() && !box_debug_topic_.empty();
   cameras_[1]->setName(box ? "CAM_HEAD · BOX DEBUG" : "CAM_HEAD");
   cameras_[1]->setTopic(box ? box_debug_topic_ : head_topic_);
+}
+
+void MainWindow::updateLaneMode()
+{
+  const bool lane = laneMode();
+  if (lane == lane_mode_) {
+    return;
+  }
+  lane_mode_ = lane;
+  logEvent("INFO", lane ? "차선 주행: 큰 칸 = 2D 지도, CAM_HEAD = 차선 검출 영상" :
+    "차선 주행 끝: 화면 원복");
+#ifdef LUCO_WITH_RVIZ
+  if (map_combo_ == nullptr) {
+    return;
+  }
+  if (lane) {
+    map_before_lane_ = map_combo_->currentIndex();
+    map_combo_->setCurrentIndex(0);   // 2D (applyMainView 가 바로 반영)
+  } else if (map_before_lane_ >= 0) {
+    map_combo_->setCurrentIndex(map_before_lane_);
+    map_before_lane_ = -1;
+  }
+#endif
 }
 
 // ============================================================

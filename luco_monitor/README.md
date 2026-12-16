@@ -28,7 +28,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `head_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_HEAD` 영상 (헤드 원본, 아래 왼쪽 칸). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
 | `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목 원본, 아래 오른쪽 칸) |
 | `map_frame`, `base_frame`, `lio_frame` | `map`, `base_front`, `lio_world` | TF 프레임 |
-| `lane_debug_topic` | `/lane/debug/image/compressed` | 큰 칸 `LANE` 영상 (차선 색 검출) |
+| `lane_debug_topic` | `/lane/debug/image/compressed` | 차선 주행 중 헤드 칸 / 큰 칸 `LANE` 영상 (차선 색 검출) |
 | `main_view` | `auto` | 처음 큰 칸에 보일 것: `auto`(미션에 맞춰), `map`, `robot`, `lane`, `arm`, `head` (실행 중에는 큰 칸 위 `VIEW` 목록으로) |
 | `map_view` | `rviz` | 지도를 `rviz`(RViz 화면 그대로) / `2d`(직접 그린 지도)로. 실행 중에는 `VIEW` 옆 목록으로 |
 | `rviz_config` | `""` | RViz 지도 설정 파일. 빈 값이면 패키지의 `rviz/monitor.rviz` |
@@ -57,7 +57,7 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 
 - 큰 칸 `MAIN`은 위 `VIEW` 목록으로: `AUTO`(기본) = 미션에 맞춰 바뀜
   - 3D 주행(Nav2, 3D Nav 미션) · GOTO · 대기 중 → 지도 (`MAP`)
-  - 2D 차선 주행 → 차선 검출 영상 (`LANE`)
+  - 2D 차선 주행 → 2D 지도 (`MAP`, 차선 지도 겹침). 차선 검출 영상은 헤드 칸으로
   - 상자 위치추정 (`box_pose_node` active) → RViz 상자 + 컬러 점군 (`BOX`)
   - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
 - 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
@@ -78,7 +78,8 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 
 `/lane_drive/status` 가 출발 준비 ~ 정리 중이면 (태스크 플래너 `LANE_DRIVE` 또는 `/lane_drive/start`):
 
-- 큰 칸 `MAIN · LANE` 에서 (AUTO) 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 주행 중이 아니면 `NO SIGNAL`
+- 큰 칸 (AUTO) `MAIN · MAP`, 지도 목록이 자동으로 `2D` 로 바뀜. 헤드 칸은 `CAM_HEAD · LANE` 차선 검출 영상
+  (초록 = 흰 선, 빨강 = 노란 선). 차선 주행이 끝나면 지도 목록 / 헤드 칸이 원래대로 돌아감
 - 지도(`MAP`)에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
   map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
 - 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
@@ -157,7 +158,7 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
 - `PAUSE`: planner 에 일시정지가 없음 (로그 안내만)
 - 표시: 단계 이름(`/task_planner/state`), 진행 글 / 실패 이유(`/task_planner/detail`, 길면 잘림 → 마우스를 올리면 전체),
   `t_state` = 지금 상태가 된 뒤 지난 시간. `FAILED` / `ESTOP` 이면 멈춘 단계를 굵게 둔 채 표시
-- 큰 칸 `AUTO`: `LANE_DRIVE` = `LANE`, `NAV_3D` = 지도, 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
+- 큰 칸 `AUTO`: `LANE_DRIVE` = 2D 지도 (헤드 칸 = 차선 검출 영상), `NAV_3D` = 지도, 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
 - `PLANNER` 램프: planner 가 떠 있으면 켜짐 (`FAILED` 주황, `ESTOP` 빨강). 상단 `E-STOP`: `/estop`(Bool) 을 보내는 노드가 없으면 `N/A`
 - `GOTO` 는 planner 가 단계를 실행 중이면 켜지지 않음
 
