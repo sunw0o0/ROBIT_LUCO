@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-// 로봇 상태 구독 + 정지(Task Planner, Nav2, 3D 미션 취소) + Task Planner 시작
+// 로봇 상태 구독 + 정지(Nav2, 미션 취소) + 미션 시작
 class RobotLink : public QObject
 {
   Q_OBJECT
@@ -26,14 +26,13 @@ class RobotLink : public QObject
 public:
   explicit RobotLink(rclcpp::Node::SharedPtr node, QObject * parent = nullptr);
 
-  // Task Planner, 3D 미션, Nav2 목표를 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
+  // Nav2 목표와 미션을 모두 취소. 실제로 멈춘 게 상태 토픽으로 확인될 때까지 다시 요청함.
   // 그동안 stopping() == true 이고, 호출한 쪽은 속도 0을 계속 보내야 함
   void stopAll();
-  void startMission();   // /task_planner/start: 처음부터 끝까지 (GRASP_SUPPLY -> ... -> VICTIM_BOX)
-  // 한 단계만 실행하고 멈춤: /task_planner/step/<소문자 이름> (std_srvs/Trigger)
+  void startMission();   // /mission/start: 처음부터
+  // 한 단계만 실행: /mission/step/<소문자 이름> (std_srvs/Trigger). 서비스를 만든 노드가 있어야 함
   void addStep(const QString & name);
   void runStep(const QString & name);
-  void resetPlanner();   // /task_planner/cancel: 실행 중 / FAILED -> IDLE
   // GOTO (지도에서 찍은 곳으로, 미션 목록과 별개): /mission/goto/start 로 위치추정 + Nav2 를 켜고,
   // 준비되면(gotoState() == "ready") sendGoto 로 목표. 도착하면 로봇이 스택을 끔. 취소는 stopAll
   void startGoto();
@@ -54,10 +53,6 @@ public:
   QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
   bool baseAlive() const;
   bool joystickActive() const;
-  // Task Planner 상태 (IDLE / 단계 이름 / DONE / FAILED / ESTOP). 플래너가 안 떠 있으면 빈 문자열
-  QString plannerState() const;
-  QString plannerDetail() const {return planner_detail_;}
-  bool plannerActive() const;        // 단계를 실행 중
 
 signals:
   void log(const QString & level, const QString & text);
@@ -81,10 +76,6 @@ private:
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_;
-  rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_state_sub_, planner_detail_sub_;
-  QString planner_state_, planner_detail_;
-  QElapsedTimer planner_age_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;

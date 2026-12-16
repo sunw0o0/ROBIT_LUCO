@@ -1,6 +1,5 @@
 #pragma once
 
-#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -8,7 +7,6 @@
 #include <QElapsedTimer>
 #include <QComboBox>
 #include <QLabel>
-#include <QMap>
 #include <QMainWindow>
 #include <QPushButton>
 #include <QSet>
@@ -59,9 +57,8 @@ private:
 
   void stopAll(const QString & reason);   // 키보드 + Nav2 + 미션 모두 정지
   void updateRobotStatus();               // 10 Hz: 지도, 영상, 상단 상태줄, 하트비트, 미션 글
-  QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_3D)
-  void showMissionStep(const QString & state);    // Task Planner 의 지금 단계를 굵게
-  void updateCan();                       // CAN0 탭: /can0/diagnostics (로봇의 can_monitor)
+  QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_TO_ZONE)
+  void showMissionStep(const QString & status);   // 실행 중인 단계를 굵게
   // 큰 칸(MAIN): VIEW 가 AUTO 면 미션에 맞춰 (3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 = ARM).
   // 지도는 2D(MapView) 또는 RViz (빌드에 rviz_common 이 있을 때, 오른쪽 2D / RVIZ 목록)
   void applyMainView();                   // 10 Hz + 목록을 바꿀 때. 바뀐 게 있을 때만 화면을 바꿈
@@ -106,14 +103,6 @@ private:
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
-
-  // ---- CAN0 탭 ----
-  rclcpp::Subscription<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr can_sub_;
-  diagnostic_msgs::msg::DiagnosticArray::ConstSharedPtr can_msg_;   // 아직 화면에 안 그린 최신 메시지
-  QElapsedTimer can_age_;              // 마지막 수신 후 시간
-  bool can_stale_ = true;              // 화면이 NO DATA 상태인지
-  QMap<QString, int> can_levels_;      // 줄 이름 -> 마지막 level (바뀔 때만 로그)
-  QString can_topic_;
 
   QTimer uptime_timer_;
   QElapsedTimer uptime_;
