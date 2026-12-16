@@ -19,7 +19,7 @@ CameraFeed::CameraFeed(
 
 void CameraFeed::setTopic(const std::string & topic)
 {
-  if (topic == topic_ && (sub_ || topic.empty())) {
+  if (sub_ && topic == topic_) {
     return;
   }
   topic_ = topic;

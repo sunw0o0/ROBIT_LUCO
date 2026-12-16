@@ -2,6 +2,8 @@
 #include "ui_mainwindow.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QHBoxLayout>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -100,20 +102,39 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(ui->mapView, &MapView::doubleClicked, this, &MainWindow::swapMapAndMain);
 
   // ---- 카메라: 압축 영상 토픽 (""이면 끔) ----
-  const auto add_camera = [this](
-    const char * param, const char * topic, const char * name, QGroupBox * box, QLabel * view) {
-      cameras_.push_back(std::make_unique<CameraFeed>(
-        node_, node_->declare_parameter<std::string>(param, topic), name, box, view));
-    };
-  add_camera("main_image_topic", "/head/camera/color/image_raw/compressed", "CAM_MAIN",
-    ui->mainViewBox, ui->mainView);
-  main_topic_ = node_->get_parameter("main_image_topic").as_string();
-  // 2D 차선 주행 중에는 CAM_MAIN 을 차선 검출 디버그 영상으로 (lucoCV lane_grid_node, ""면 안 바꿈)
-  lane_debug_topic_ = node_->declare_parameter<std::string>(
+  // 아래 두 칸: 카메라 원본 (헤드, 손목)
+  const auto head_topic = node_->declare_parameter<std::string>(
+    "head_image_topic", "/head/camera/color/image_raw/compressed");
+  const auto arm_topic = node_->declare_parameter<std::string>(
+    "arm_image_topic", "/camera/camera/color/image_raw/compressed");
+  // 큰 칸: 차선 색 검출 영상 (lucoCV lane_grid_node) 또는 매니퓰레이터(손목) 카메라. 위 VIEW 목록으로 바꿈
+  const auto lane_topic = node_->declare_parameter<std::string>(
     "lane_debug_topic", "/lane/debug/image/compressed");
-  add_camera("line_image_topic", "", "CAM_LINE", ui->lineViewBox, ui->lineView);
-  add_camera("arm_image_topic", "/camera/camera/color/image_raw/compressed", "CAM_ARM",
-    ui->armViewBox, ui->armView);
+  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic}};
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, lane_topic, "CAM_MAIN · LANE", ui->mainViewBox, ui->mainView));
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, head_topic, "CAM_HEAD", ui->lineViewBox, ui->lineView));
+  cameras_.push_back(std::make_unique<CameraFeed>(
+    node_, arm_topic, "CAM_ARM", ui->armViewBox, ui->armView));
+
+  auto * view_row = new QHBoxLayout();
+  view_row->setContentsMargins(0, 0, 0, 0);
+  view_row->addStretch(1);
+  view_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
+  auto * view_combo = new QComboBox(ui->mainViewBox);
+  view_combo->setObjectName("mainViewCombo");
+  view_combo->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+  for (const auto & source : main_sources_) {
+    view_combo->addItem(source.first);
+  }
+  view_row->addWidget(view_combo);
+  ui->mainViewBoxLayout->insertLayout(0, view_row);
+  connect(view_combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &MainWindow::setMainView);
+  const auto main_view = QString::fromStdString(
+    node_->declare_parameter<std::string>("main_view", "lane")).toUpper();
+  const int start_index = view_combo->findText(main_view);
+  view_combo->setCurrentIndex(start_index < 0 ? 0 : start_index);
 
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
@@ -318,10 +339,6 @@ void MainWindow::updateRobotStatus()
   const bool nav = link_->navActive();
   const bool lane = link_->laneActive();
   nav_display_->update(nav, lane);
-  if (!cameras_.empty() && !lane_debug_topic_.empty()) {
-    cameras_[0]->setTopic(lane ? lane_debug_topic_ : main_topic_);
-    cameras_[0]->setName(lane ? "CAM_MAIN · LANE" : "CAM_MAIN");
-  }
   for (auto & camera : cameras_) {
     camera->update();
   }
@@ -390,6 +407,16 @@ void MainWindow::showMissionStep(const QString & status)
     ui->missionProgress->setValue(row);
     return;
   }
+}
+
+void MainWindow::setMainView(int index)
+{
+  if (index < 0 || index >= static_cast<int>(main_sources_.size()) || cameras_.empty()) {
+    return;
+  }
+  const auto & source = main_sources_[index];
+  cameras_[0]->setTopic(source.second);
+  cameras_[0]->setName("CAM_MAIN · " + source.first);
 }
 
 void MainWindow::swapMapAndMain()
