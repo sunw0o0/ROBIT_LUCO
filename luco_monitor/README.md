@@ -35,6 +35,8 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `camera_aspect` | `1.333` | 왼쪽 카메라 칸 비율 (가로 / 세로, 640x480 = 4:3) |
 | `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
 | `odom_frame` | `odom` | 차선 지도 좌표 |
+| `box_debug_topic` | `/box_pose_node/debug/compressed` | 상자 위치추정 중 헤드 칸 영상 (검출 박스) |
+| `box_cloud_topic`, `box_markers_topic` | `/box_pose_node/cloud`, `/box_pose_node/markers` | `BOX` 화면의 컬러 점군 / 상자 |
 
 ```bash
 ros2 run luco_monitor luco_monitor --ros-args -p cloud_topic:='""'   # 라이다 점 끄기
@@ -56,8 +58,9 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 - 큰 칸 `MAIN`은 위 `VIEW` 목록으로: `AUTO`(기본) = 미션에 맞춰 바뀜
   - 3D 주행(Nav2, 3D Nav 미션) · GOTO · 대기 중 → 지도 (`MAP`)
   - 2D 차선 주행 → 차선 검출 영상 (`LANE`)
+  - 상자 위치추정 (`box_pose_node` active) → RViz 상자 + 컬러 점군 (`BOX`)
   - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
-- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
+- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
 - 지도가 아닐 때는 지도를, 지도일 때는 큰 칸 영상 구독을 끔
 
 `bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:
@@ -79,6 +82,33 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 - 지도(`MAP`)에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
   map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
 - 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
+
+## 상자 위치추정 (BOX, lucoCV box_pose)
+
+`/box_pose_node/state` 가 `active` 이면 (태스크 플래너가 상자 단계에서 activate):
+
+- 큰 칸 `MAIN · BOX` (AUTO): RViz 로 로봇 모델 + 추정에 쓴 헤드 카메라 **컬러 점군** + **상자** (와이어프레임,
+  꼭짓점, 쓴 점, 이름. 초록 = 검증 통과, 빨강 = NG). 로봇 뒤 위에서 카메라 앞 바닥을 보는 시점 (`monitor.rviz` 의 `Box`),
+  기준 프레임은 `base_front` (위치추정이 꺼져 있어도 보임). 점군 / 상자는 추정할 때마다 (`box_auto_period`) 갱신
+- 헤드 칸 `CAM_HEAD · BOX DEBUG`: 검출 박스(마스크 윤곽 + 이름 / 점수) + 상자 와이어프레임이 그려진 디버그 영상 (약 2 fps)
+- `active` 가 아니면 원래대로 (헤드 원본, 점군 / 상자 구독 끔). RViz 가 없으면 `BOX` 큰 칸 = 디버그 영상
+- 로봇의 `box_pose` 가 2026-12-16 모니터 연동 버전이어야 함 (`~/state`, `~/cloud`)
+
+## 카메라 장착 보정 (CAM CALIB)
+
+아래 줄 `CONTROL` 옆. 헤드 카메라 장착 각도를 로봇이 바닥으로 재서 저장하고 바로 TF 에 넣음 (lucoCV `camera_calib_tf`).
+**로봇을 평평한 바닥에 두고 카메라 앞 1 m 를 비운 뒤** 누르고, 확인 창에서 `Yes`.
+
+| 버튼 | 하는 일 |
+|---|---|
+| `ANGLE` | 로봇이 pan_node 를 켜서 카메라를 −40 / 0 / +40° 로 돌리며 재고 **카메라 각도**(피치, 롤)만 맞춤 |
+| `AXIS+ANGLE` | 같이 돌리며 **pan 축 기울기 + 카메라 각도**를 같이 맞춤 |
+| `ANGLE (PAN FIXED)` | pan 을 돌리지 않고 지금 pan 으로 카메라 각도만 (팔이 U2D2 를 쓰고 있어 pan_node 를 못 켤 때) |
+
+- 끝나면 pan 을 가운데로 두고 pan_node 를 끔. 재는 중(15~40 초)에는 버튼이 꺼지고 아래 글에 단계 표시
+- 결과: `저장 → TF 적용` (새 값) / `OK` (지금 값이 맞음) / `저장 안 함: 이유` / `실패: 이유`. 마우스를 올리면 전체 글
+- 차선 주행 중에는 로봇이 거절함. pan_node 와 팔은 같은 U2D2 라 팔 드라이버가 포트를 쥐고 있으면 `실패`
+- 로봇의 `lane_nav` 가 2026-12-16 보정 버튼 버전이어야 함 (`/camera_calib_tf/calibrate_camera`, `calibrate_mount`)
 
 ## 지도 (MAP)
 
@@ -127,7 +157,7 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
 - `PAUSE`: planner 에 일시정지가 없음 (로그 안내만)
 - 표시: 단계 이름(`/task_planner/state`), 진행 글 / 실패 이유(`/task_planner/detail`, 길면 잘림 → 마우스를 올리면 전체),
   `t_state` = 지금 상태가 된 뒤 지난 시간. `FAILED` / `ESTOP` 이면 멈춘 단계를 굵게 둔 채 표시
-- 큰 칸 `AUTO`: `LANE_DRIVE` = `LANE`, `NAV_3D` = 지도, 팔 단계 = `ROBOT`
+- 큰 칸 `AUTO`: `LANE_DRIVE` = `LANE`, `NAV_3D` = 지도, 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
 - `PLANNER` 램프: planner 가 떠 있으면 켜짐 (`FAILED` 주황, `ESTOP` 빨강). 상단 `E-STOP`: `/estop`(Bool) 을 보내는 노드가 없으면 `N/A`
 - `GOTO` 는 planner 가 단계를 실행 중이면 켜지지 않음
 

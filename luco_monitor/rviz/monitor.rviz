@@ -1,6 +1,7 @@
 # luco_monitor 지도 칸(VIEW: RVIZ)에 쓰는 RViz 설정. "Visualization Manager" 부분만 읽음 (패널 없음).
 # 토픽 / 프레임은 실행 파라미터(map_topic, plan_topic, cloud_topic, map_frame, base_frame)가 아래 값보다 우선.
-# LidarCloud 는 프로그램이 켜고 끔 (3D 주행 중에만, 와이파이 절약). 나머지는 여기 Enabled 를 바꾸면 됨.
+# LidarCloud 는 프로그램이 켜고 끔 (3D 주행 중에만, 와이파이 절약). BoxCloud / BoxMarkers 는 BOX 화면일 때만
+# (상자 위치추정, lucoCV box_pose_node). 나머지는 여기 Enabled 를 바꾸면 됨.
 # 이 파일을 RViz2 로 열어 고친 뒤 저장해도 됨: rviz2 -d monitor.rviz
 Visualization Manager:
   Class: ""
@@ -114,6 +115,36 @@ Visualization Manager:
         Value: /fastlio2/gui_cloud
       Use Fixed Frame: true
       Value: false
+    # 상자 위치추정 (lucoCV box_pose_node): 추정에 쓴 헤드 카메라 컬러 점군 (base_link, 추정할 때마다)
+    - Class: rviz_default_plugins/PointCloud2
+      Name: BoxCloud
+      Enabled: false
+      Alpha: 1
+      Color Transformer: RGB8
+      Decay Time: 0
+      Position Transformer: XYZ
+      Size (Pixels): 3
+      Style: Points
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /box_pose_node/cloud
+      Use Fixed Frame: true
+      Value: false
+    # 상자 와이어프레임 / 꼭짓점 / 쓴 점 / 이름 (초록 = 검증 통과, 빨강 = NG)
+    - Class: rviz_default_plugins/MarkerArray
+      Name: BoxMarkers
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /box_pose_node/markers
+      Value: false
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -147,7 +178,8 @@ Visualization Manager:
       Yaw: 3.14
       Near Clip Distance: 0.01
       Value: Orbit (rviz)
-    # GUI 가 VIEW 에 따라 아래 시점으로 바꿈: MAP = Map, ROBOT = Robot (팔 / 그리퍼 가까이)
+    # GUI 가 VIEW 에 따라 아래 시점으로 바꿈: MAP = Map, ROBOT = Robot (팔 / 그리퍼 가까이),
+    # BOX = Box (로봇 뒤 위에서 카메라 앞 바닥의 상자 쪽, Fixed Frame 은 GUI 가 base_front 로)
     Saved:
       - Class: rviz_default_plugins/Orbit
         Name: Map
@@ -171,5 +203,17 @@ Visualization Manager:
           Z: 0.4
         Pitch: 0.45
         Yaw: 0.6
+        Near Clip Distance: 0.01
+        Value: Orbit (rviz)
+      - Class: rviz_default_plugins/Orbit
+        Name: Box
+        Target Frame: base_front
+        Distance: 1.6
+        Focal Point:
+          X: 0.6
+          Y: 0
+          Z: 0
+        Pitch: 0.75
+        Yaw: 3.14
         Near Clip Distance: 0.01
         Value: Orbit (rviz)

@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QSignalBlocker>
 #include <QStyle>
 
@@ -120,7 +121,13 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     "arm_image_topic", "/camera/camera/color/image_raw/compressed");
   const auto lane_topic = node_->declare_parameter<std::string>(
     "lane_debug_topic", "/lane/debug/image/compressed");   // 차선 색 검출 영상 (lucoCV lane_grid_node)
-  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic}};
+  // 상자 위치추정(box_pose_node active) 때 헤드 칸에 보일 검출 디버그 영상 (lucoCV box_pose)
+  box_debug_topic_ = node_->declare_parameter<std::string>(
+    "box_debug_topic", "/box_pose_node/debug/compressed");
+  head_topic_ = head_topic;
+  // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
+  main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
+    {"BOX", box_debug_topic_}};
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, "", "MAIN", ui->mainViewBox, ui->mainView));   // 토픽은 applyMainView 가 정함
   cameras_.push_back(std::make_unique<CameraFeed>(
@@ -148,8 +155,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setObjectName("mainViewCombo");
   view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
   view_combo_->setToolTip(
-    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
-    "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서");
+    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 상자 위치추정 = BOX,\n"
+    "      그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
+    "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치");
   view_combo_->addItem("AUTO");
   view_combo_->addItem("MAP");
 #ifdef LUCO_WITH_RVIZ
@@ -213,6 +222,16 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
 
+  // ---- 카메라 장착 보정 (CAM CALIB) ----
+  for (auto [button, mode] : {std::pair{ui->calibAngleButton, "camera"},
+      std::pair{ui->calibAxisButton, "mount"}, std::pair{ui->calibQuickButton, "quick"}})
+  {
+    button->setFocusPolicy(Qt::NoFocus);   // WASD 키를 버튼이 먹지 않게
+    const QString m = mode;
+    connect(button, &QPushButton::clicked, this, [this, m]() {onCalibClicked(m);});
+  }
+  updateCalib();
+
   // ---- 버튼 ----
   connect(ui->stopButton, &QPushButton::clicked, this, [this]() {
       ui->teleopEnableCheck->setChecked(false);
@@ -265,6 +284,8 @@ bool MainWindow::eventFilter(QObject * obj, QEvent * event)
 {
   if (obj == ui->lineViewBox && event->type() == QEvent::Resize) {
     fitCameraBoxes();
+  } else if (obj == this && event->type() == QEvent::Resize) {
+    fit_prev_ = -1;   // 창 크기가 바뀌면 다시 맞춤
   }
   const bool is_key_event =
     event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease;
@@ -466,6 +487,8 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   updateGoto();
+  updateCalib();
+  updateBoxMode();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
   //   (LANE_DRIVE 중이면 차선 상태, NAV_3D 중이면 3D 미션 상태도 같이)
   const QString mission = link_->missionStatus();
@@ -639,7 +662,8 @@ void MainWindow::showMissionStep(const QString & state)
 
 QString MainWindow::autoMainView() const
 {
-  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도. 팔 단계는 아래
+  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도.
+  // 팔 단계는 아래: 상자 위치추정 중이면 BOX, 아니면 ROBOT
   const QString stage = link_->plannerState();
   if (stage == "LANE_DRIVE") {
     return "LANE";
@@ -653,8 +677,10 @@ QString MainWindow::autoMainView() const
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
   }
-  const QString planner = link_->plannerState();
-  if (link_->missionActive() || planner == "GRASP_SUPPLY" || planner == "VICTIM_BOX") {
+  if (link_->boxActive()) {
+    return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)
+  }
+  if (link_->missionActive() || stage == "GRASP_SUPPLY" || stage == "VICTIM_BOX") {
     // 3D 주행이 아닌 미션 단계 (팔 준비, 파지 등): RViz 로봇 모델. RViz 가 없으면 손목 카메라
     return rviz_failed_ || view_combo_->findText("ROBOT") < 0 ? "ARM" : "ROBOT";
   }
@@ -675,12 +701,16 @@ void MainWindow::applyMainView()
   const QString view = is_auto ? autoMainView() : view_combo_->currentText();
   QString view_name = view;
   bool want_rviz = false;
+  bool rviz_ok = false;      // RViz 화면을 쓸 수 있음
 #ifdef LUCO_WITH_RVIZ
+  rviz_ok = !rviz_failed_;
   // ROBOT 은 늘 RViz (2D 지도로는 팔을 못 보여 줌). RViz 를 못 만들었으면 손목 카메라
   if (view == "ROBOT" && rviz_failed_) {
     view_name = "ARM";
   }
-  want_rviz = (view_name == "ROBOT" || map_combo_->currentIndex() == 1) && !rviz_failed_;
+  // BOX 도 늘 RViz (상자 + 점군)
+  want_rviz = (view_name == "ROBOT" || view_name == "BOX" || map_combo_->currentIndex() == 1) &&
+    !rviz_failed_;
   map_combo_->setVisible(view_name == "MAP");
 #endif
   if (view_name == main_shown_ && is_auto == main_auto_ && want_rviz == want_rviz_) {
@@ -692,7 +722,8 @@ void MainWindow::applyMainView()
   want_rviz_ = want_rviz;
   const QString suffix = is_auto ? "  (AUTO)" : "";
 
-  const bool map = view_name == "MAP" || view_name == "ROBOT";   // RViz / 2D 지도 칸
+  // RViz / 2D 지도 칸. BOX 는 RViz 가 없으면 영상 (상자 디버그)
+  const bool map = view_name == "MAP" || view_name == "ROBOT" || (view_name == "BOX" && rviz_ok);
   if (map) {
     cameras_[0]->setName("MAIN · " + view_name + suffix);
     cameras_[0]->setTopic("");   // 지도일 때는 영상 구독을 없앰 (와이파이 절약)
@@ -712,11 +743,21 @@ void MainWindow::applyMainView()
   rviz_shown_ = want_rviz && rviz_view_ != nullptr;
   if (rviz_view_ != nullptr) {
     rviz_view_->setVisible(map && rviz_shown_);
-    // MAP <-> ROBOT 사이에서만 시점을 바꿈 (같은 보기에서 사용자가 돌려 놓은 시점은 그대로)
+    // MAP <-> ROBOT <-> BOX 사이에서만 시점을 바꿈 (같은 보기에서 사용자가 돌려 놓은 시점은 그대로)
+    const bool box = map && rviz_shown_ && view_name == "BOX";
     if (map && (view_name != before || rviz_view_just_made_)) {
-      rviz_view_->setViewPreset(view_name == "ROBOT" ? "Robot" : "Map");
+      // BOX 는 로봇 기준 (상자 단계에선 위치추정(map)이 꺼져 있을 수 있음)
+      rviz_view_->setFixedFrame(QString::fromStdString(
+        node_->get_parameter(box ? "base_frame" : "map_frame").as_string()));
+      rviz_view_->setViewPreset(
+        view_name == "ROBOT" ? "Robot" : view_name == "BOX" ? "Box" : "Map");
     }
     rviz_view_just_made_ = false;
+    if (box != rviz_box_on_) {   // 상자 점군 / 마커는 BOX 화면일 때만 받음 (와이파이 절약)
+      rviz_box_on_ = box;
+      rviz_view_->setDisplayEnabled("BoxCloud", box);
+      rviz_view_->setDisplayEnabled("BoxMarkers", box);
+    }
   }
 #endif
   ui->mapView->setVisible(map && !rviz_shown_);
@@ -861,10 +902,105 @@ void MainWindow::createRviz()
   rviz_view_->setDisplayTopic("LanePath", param("lane_path_topic"));
   rviz_view_->setDisplayEnabled("LidarCloud", false);
   rviz_cloud_on_ = false;
+  rviz_view_->setDisplayTopic("BoxCloud", QString::fromStdString(
+    node_->declare_parameter<std::string>("box_cloud_topic", "/box_pose_node/cloud")));
+  rviz_view_->setDisplayTopic("BoxMarkers", QString::fromStdString(
+    node_->declare_parameter<std::string>("box_markers_topic", "/box_pose_node/markers")));
+  rviz_view_->setDisplayEnabled("BoxCloud", false);
+  rviz_view_->setDisplayEnabled("BoxMarkers", false);
+  rviz_box_on_ = false;
   rviz_view_->setGoalTool(goto_button_->isChecked());
   rviz_view_just_made_ = true;
   logEvent("INFO", "RViz 화면 시작: " + config);
 #endif
+}
+
+// ============================================================
+// 카메라 장착 보정 (CAM CALIB): 로봇 camera_calib_tf 가 pan_node 를 켜서 돌리며 잼
+// ============================================================
+
+void MainWindow::onCalibClicked(const QString & mode)
+{
+  if (!link_->calibAvailable(mode)) {
+    link_->startCalib(mode);   // 없다고 로그를 남김
+    return;
+  }
+  const bool pan = mode != "quick";
+  const QString what = mode == "camera" ? "ANGLE (카메라 각도)" :
+    mode == "mount" ? "AXIS+ANGLE (pan 축 + 카메라 각도)" : "ANGLE (지금 pan 그대로)";
+  const auto answer = QMessageBox::question(this, "카메라 장착 보정",
+      QString("%1 보정을 시작할까요?\n\n"
+      "- 로봇을 평평한 바닥에 두고 카메라 앞 1 m 를 비워 주세요 (테이프는 괜찮음)\n"
+      "%2"
+      "- 결과가 저장되면 바로 TF 에 들어갑니다 (차선 / 상자 계산에 적용)")
+      .arg(what, pan ? "- 카메라가 좌우로 ±40° 돌아갑니다 (pan_node 를 켰다가 가운데로 두고 끔, 15~40 초)\n" :
+      "- pan 을 돌리지 않습니다 (약 10~20 초)\n"),
+      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (answer != QMessageBox::Yes) {
+    return;
+  }
+  logEvent("INFO", "보정 시작: " + what);
+  calib_since_.start();
+  link_->startCalib(mode);
+  updateCalib();
+}
+
+void MainWindow::updateCalib()
+{
+  const QString status = link_->calibStatus();
+  const bool running = status.startsWith("running");
+  // 버튼을 누른 뒤 로봇이 running 을 낼 때까지 (최대 3초) 다시 못 누르게
+  if (running || (calib_since_.isValid() && calib_since_.elapsed() > 3000)) {
+    calib_since_.invalidate();
+  }
+  const bool busy = running || calib_since_.isValid();
+  for (QPushButton * b : {ui->calibAngleButton, ui->calibAxisButton, ui->calibQuickButton}) {
+    if (b->isEnabled() == busy) {
+      b->setEnabled(!busy);
+    }
+  }
+  if (status == calib_shown_ && !ui->calibStatusLabel->text().isEmpty()) {
+    return;
+  }
+  calib_shown_ = status;
+  QString detail = status.section(':', 1, -1).trimmed();
+  QString state = "off";
+  QString text;
+  if (status.isEmpty()) {
+    text = "camera_calib_tf 없음";
+  } else if (running) {
+    state = "warn";
+    text = "재는 중" + (detail.isEmpty() ? QString("...") : ": " + detail);
+  } else if (status.startsWith("saved")) {
+    state = "ok";
+    text = "저장 → TF 적용\n" + detail.replace("_correction_deg", "");
+  } else if (status.startsWith("ok")) {
+    state = "ok";
+    text = "OK: " + detail;
+  } else if (status.startsWith("not_saved")) {
+    state = "error";
+    text = "저장 안 함: " + detail;
+  } else if (status.startsWith("failed")) {
+    state = "error";
+    text = "실패: " + detail;
+  } else {
+    text = status;
+  }
+  setLamp(ui->calibStatusLabel, state, text);
+  ui->calibStatusLabel->setToolTip(status.isEmpty() ?
+    "로봇에서 camera_calib_tf 가 안 보임 (lane_nav.launch.py calib_tf / bringup lane_calib_tf)" :
+    "/camera_calib/status: " + status);
+}
+
+// ============================================================
+// 상자 위치추정: box_pose_node 가 active 면 헤드 칸 = 검출 디버그 영상, AUTO 큰 칸 = BOX (RViz)
+// ============================================================
+
+void MainWindow::updateBoxMode()
+{
+  const bool box = link_->boxActive() && !box_debug_topic_.empty();
+  cameras_[1]->setName(box ? "CAM_HEAD · BOX DEBUG" : "CAM_HEAD");
+  cameras_[1]->setTopic(box ? box_debug_topic_ : head_topic_);
 }
 
 // ============================================================
@@ -877,10 +1013,17 @@ void MainWindow::fitCameraBoxes()
   // (높이는 창 크기로 정해짐). 나머지 너비는 가운데 큰 칸
   const int frame = ui->lineViewBox->width() - ui->lineView->width();   // 테두리 + 여백
   const int width = static_cast<int>(std::lround(ui->lineView->height() * camera_aspect_)) + frame;
-  if (std::abs(ui->lineViewBox->width() - width) > 1) {
-    ui->lineViewBox->setFixedWidth(width);
-    ui->armViewBox->setFixedWidth(width);
+  // 너비를 바꾸면 레이아웃이 다시 돌아 영상 칸 높이가 바뀌고 다시 여기로 옴 -> 안에서는 무시,
+  // 두 너비를 번갈아 오가면(진동) 멈춤. 안 막으면 화면 크기에 따라 시작하자마자 스택이 넘쳐 죽음
+  const int current = ui->lineViewBox->width();
+  if (fitting_ || std::abs(current - width) <= 1 || std::abs(width - fit_prev_) <= 1) {
+    return;
   }
+  fitting_ = true;
+  fit_prev_ = current;
+  ui->lineViewBox->setFixedWidth(width);
+  ui->armViewBox->setFixedWidth(width);
+  fitting_ = false;
 }
 
 void MainWindow::setLamp(QLabel * label, const QString & state, const QString & text)

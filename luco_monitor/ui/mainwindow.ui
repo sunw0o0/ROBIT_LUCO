@@ -1322,7 +1322,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
      </layout>
     </item>
     <item>
-     <layout class="QHBoxLayout" name="bottomLayout" stretch="0,0,1">
+     <layout class="QHBoxLayout" name="bottomLayout" stretch="0,0,0,1">
       <property name="spacing">
        <number>6</number>
       </property>
@@ -1409,6 +1409,99 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
            </property>
            <property name="toolTip">
             <string>즉시 정지 + 키보드 조종 끄기</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QGroupBox" name="calibBox">
+        <property name="title">
+         <string>CAM CALIB</string>
+        </property>
+        <property name="toolTip">
+         <string>헤드 카메라 장착 보정 (로봇 camera_calib_tf).
+로봇을 평평한 바닥에 두고 카메라 앞 1 m 를 비운 뒤 누르기.
+ANGLE / AXIS+ANGLE 은 로봇이 pan_node 를 켜서 카메라를 ±40° 돌리며 잼 (15~40 초)</string>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>170</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>200</width>
+          <height>0</height>
+         </size>
+        </property>
+        <layout class="QGridLayout" name="calibLayout">
+         <property name="horizontalSpacing">
+          <number>4</number>
+         </property>
+         <property name="verticalSpacing">
+          <number>4</number>
+         </property>
+         <property name="leftMargin">
+          <number>6</number>
+         </property>
+         <property name="topMargin">
+          <number>6</number>
+         </property>
+         <property name="rightMargin">
+          <number>6</number>
+         </property>
+         <property name="bottomMargin">
+          <number>6</number>
+         </property>
+         <item row="0" column="0">
+          <widget class="QPushButton" name="calibAngleButton">
+           <property name="text">
+            <string>ANGLE</string>
+           </property>
+           <property name="toolTip">
+            <string>각도 보정: pan 을 돌려 재고 카메라 각도(피치, 롤)만 맞춤. pan 축 보정은 그대로</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QPushButton" name="calibAxisButton">
+           <property name="text">
+            <string>AXIS+ANGLE</string>
+           </property>
+           <property name="toolTip">
+            <string>축 + 각도 보정: pan 을 돌려 재고 pan 축 기울기와 카메라 각도를 같이 맞춤</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0" colspan="2">
+          <widget class="QPushButton" name="calibQuickButton">
+           <property name="text">
+            <string>ANGLE (PAN FIXED)</string>
+           </property>
+           <property name="toolTip">
+            <string>지금 pan 그대로 카메라 각도만 (pan_node 를 켜지 않음, 팔이 U2D2 를 쓰고 있을 때)</string>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0" colspan="2">
+          <widget class="QLabel" name="calibStatusLabel">
+           <property name="text">
+            <string>--</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignLeft|Qt::AlignTop</set>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Expanding">
+             <horstretch>0</horstretch>
+             <verstretch>1</verstretch>
+            </sizepolicy>
            </property>
           </widget>
          </item>
