@@ -73,6 +73,22 @@ void MapView::setScan(const QVector<QPointF> & points)
   update();
 }
 
+void MapView::setOverlay(const QImage & image, double resolution, const Pose & origin)
+{
+  overlay_ = image;
+  overlay_res_ = resolution;
+  overlay_origin_ = origin;
+  update();
+}
+
+void MapView::setMapVisible(bool visible)
+{
+  if (visible != map_visible_) {
+    map_visible_ = visible;
+    update();
+  }
+}
+
 void MapView::setNotice(const QString & text)
 {
   if (notice_ != text) {
@@ -116,19 +132,28 @@ void MapView::paintEvent(QPaintEvent *)
   fitView();
   const QTransform world = worldToScreen();
 
-  if (map_.isNull() && robot_state_ == RobotState::None) {
+  if ((map_.isNull() || !map_visible_) && overlay_.isNull() && robot_state_ == RobotState::None) {
     p.setPen(QColor(0x8c, 0x8c, 0x8c));
     p.drawText(rect(), Qt::AlignCenter, "NO SIGNAL");
     return;
   }
 
   // 지도
-  if (!map_.isNull()) {
+  if (!map_.isNull() && map_visible_) {
     p.setTransform(world);
     p.translate(origin_.x, origin_.y);
     p.rotate(degrees(origin_.yaw));
     p.scale(resolution_, resolution_);
     p.drawImage(QPointF(0, 0), map_);
+  }
+
+  // 차선 지도 (lucoCV /lane_grid: 본 칸 옅게, 벽 주황)
+  if (!overlay_.isNull()) {
+    p.setTransform(world);
+    p.translate(overlay_origin_.x, overlay_origin_.y);
+    p.rotate(degrees(overlay_origin_.yaw));
+    p.scale(overlay_res_, overlay_res_);
+    p.drawImage(QPointF(0, 0), overlay_);
   }
 
   p.setTransform(world);

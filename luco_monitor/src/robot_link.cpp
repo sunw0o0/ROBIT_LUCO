@@ -12,6 +12,7 @@ constexpr qint64 kStopTimeoutMs = 5000;
 constexpr qint64 kAliveMs = 1000;
 
 const char * const kMissionTopic = "/mission/status";
+const char * const kLaneTopic = "/lane_drive/status";
 
 bool fresh(const QElapsedTimer & t, qint64 ms) {return t.isValid() && t.elapsed() < ms;}
 }  // namespace
@@ -50,6 +51,16 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
         emit log(s.startsWith("failed") ? "WARN" : "INFO", "mission: " + s);
       }
       mission_status_ = s;
+    });
+
+  lane_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kLaneTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != lane_status_) {
+        emit log(s.startsWith("failed") ? "WARN" : "INFO", "lane: " + s);
+      }
+      lane_status_ = s;
     });
 
   guard_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -97,6 +108,17 @@ QString RobotLink::missionStatus() const
 bool RobotLink::missionActive() const
 {
   const QString s = missionStatus();
+  return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
+}
+
+QString RobotLink::laneStatus() const
+{
+  return node_->count_publishers(kLaneTopic) > 0 ? lane_status_ : QString();
+}
+
+bool RobotLink::laneActive() const
+{
+  const QString s = laneStatus();
   return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
 }
 

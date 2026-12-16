@@ -26,6 +26,9 @@ public:
   void setPath(const QPolygonF & path, const Pose & goal);
   void clearPath();
   void setScan(const QVector<QPointF> & points);
+  // 차선 지도 겹침 (투명 바탕 이미지, setMap 과 같은 규칙). 빈 이미지면 지움
+  void setOverlay(const QImage & image, double resolution, const Pose & origin);
+  void setMapVisible(bool visible);   // false: /map 을 안 그림 (차선 지도만 odom 기준으로 볼 때)
   void setNotice(const QString & text);   // 가운데 위 경고 글 (빈 문자열이면 없음)
 
 signals:
@@ -50,6 +53,10 @@ private:
   QPolygonF path_;
   Pose goal_;
   QVector<QPointF> scan_;
+  QImage overlay_;
+  double overlay_res_ = 0.02;
+  Pose overlay_origin_;
+  bool map_visible_ = true;
   QString notice_;
 
   QPointF center_;            // 화면 가운데의 map 좌표

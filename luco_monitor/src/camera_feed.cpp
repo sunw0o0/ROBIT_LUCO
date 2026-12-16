@@ -14,6 +14,19 @@ CameraFeed::CameraFeed(
 : node_(std::move(node)), name_(name), box_(box), view_(view)
 {
   box_->setTitle(name_);
+  setTopic(topic);
+}
+
+void CameraFeed::setTopic(const std::string & topic)
+{
+  if (topic == topic_ && (sub_ || topic.empty())) {
+    return;
+  }
+  topic_ = topic;
+  sub_.reset();
+  frame_age_.invalidate();
+  fps_window_.invalidate();
+  box_->setTitle(name_);
   if (topic.empty()) {
     view_->setToolTip("토픽이 설정되지 않음");
     return;
@@ -24,6 +37,14 @@ CameraFeed::CameraFeed(
   sub_ = node_->create_subscription<sensor_msgs::msg::CompressedImage>(
     topic, rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::CompressedImage & msg) {onImage(msg);});
+}
+
+void CameraFeed::setName(const QString & name)
+{
+  if (name != name_) {
+    name_ = name;
+    box_->setTitle(name_);
+  }
 }
 
 void CameraFeed::onImage(const sensor_msgs::msg::CompressedImage & msg)
