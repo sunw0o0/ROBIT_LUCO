@@ -45,7 +45,7 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
   odom_frame_ = node_->declare_parameter<std::string>("odom_frame", "odom");   // 차선 지도 좌표
   const auto map_topic = node_->declare_parameter<std::string>("map_topic", "/map");
   const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/front/plan");
-  cloud_topic_ = node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/body_cloud_nav");
+  cloud_topic_ = node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/gui_cloud");
   // false(기본): 3D 주행(Nav2 / 3D Nav 미션) 중에만 라이다 점을 받음. 다른 미션 때 와이파이를 안 씀
   cloud_always_ = node_->declare_parameter<bool>("cloud_always", false);
   // 로봇 바닥 기준 이 높이의 점만 표시

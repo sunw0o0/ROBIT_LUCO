@@ -22,7 +22,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `max_linear` | `1.0` | 직진 속도 입력 상한 [m/s] |
 | `max_angular` | `1.2` | 회전 속도 입력 상한 [rad/s] |
 | `map_topic`, `plan_topic` | `/map`, `/front/plan` | 지도, Nav2 경로 (방향은 정면 기준) |
-| `cloud_topic` | `/fastlio2/body_cloud_nav` | 라이다 점 (약 1 MB/s). 3D 주행(Nav2, 3D Nav 미션 PRECHECK~NAV_TO_ZONE) 중에만 받고, 끝나고 5초 뒤 구독을 없앰. `""`면 아예 끔 |
+| `cloud_topic` | `/fastlio2/gui_cloud` | 라이다 점 (로봇 gui_cloud 가 2 Hz, 점 1/2 로 줄여 냄. Nav2 용 body_cloud_nav 를 직접 받으면 WiFi 전송이 막혀 로봇 충돌 감시가 늦어졌음). 3D 주행(Nav2, 3D Nav 미션 PRECHECK~NAV_TO_ZONE) 중에만 받고, 끝나고 5초 뒤 구독을 없앰. `""`면 아예 끔 |
 | `cloud_always` | `false` | `true`면 3D 주행이 아닐 때도 라이다 점을 받음 |
 | `cloud_min_z`, `cloud_max_z` | `0.15`, `0.8` | 표시할 점의 높이 (로봇 바닥 기준) [m] |
 | `head_image_topic` | `/head/camera/color/image_raw/compressed` | `CAM_HEAD` 영상 (헤드 원본, 아래 왼쪽 칸). 압축 영상(`CompressedImage`)만 됨, `""`면 끔 |
