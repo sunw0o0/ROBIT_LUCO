@@ -111,6 +111,15 @@ bool RobotLink::missionActive() const
   return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
 }
 
+bool RobotLink::nav3dActive() const
+{
+  if (navActive()) {
+    return true;
+  }
+  const QString s = missionStatus();
+  return s == "localizing" || s == "waiting_nav" || s.startsWith("navigating");
+}
+
 QString RobotLink::laneStatus() const
 {
   return node_->count_publishers(kLaneTopic) > 0 ? lane_status_ : QString();

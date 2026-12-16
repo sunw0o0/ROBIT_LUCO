@@ -24,6 +24,9 @@ public:
   // lane_active: 2D 차선 주행 중 (lucoCV lane_drive). 차선 지도(/lane_grid)와 경로(/lane/path)를 겹쳐 그림.
   //   map -> odom TF 가 있으면 3D 지도 위에, 없으면(차선 구역이 3D 지도 밖 등) odom 기준으로 차선 지도만
   void update(bool nav_active, bool lane_active = false);
+  // 라이다 점 구독 켜기 / 끄기 (3D 주행 중에만 켜서 와이파이를 아낌, 약 1 MB/s).
+  // 끄면 구독 자체를 없애므로 로봇도 이 PC로 보내지 않음. 꺼질 때는 kCloudHoldMs 동안 기다렸다가 끔
+  void setCloudWanted(bool wanted);
   bool localized() const {return localized_;}
 
 private:
@@ -45,6 +48,9 @@ private:
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr plan_sub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  std::string cloud_topic_;
+  bool cloud_always_ = false;   // true: 미션과 상관없이 항상 받음 (파라미터 cloud_always)
+  QElapsedTimer cloud_unwanted_;   // 3D 주행이 끝난 뒤 지난 시간
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr lane_grid_sub_, lane_known_sub_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr lane_path_sub_;
   nav_msgs::msg::OccupancyGrid lane_grid_, lane_known_;

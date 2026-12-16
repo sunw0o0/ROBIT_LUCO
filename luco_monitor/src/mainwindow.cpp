@@ -338,6 +338,7 @@ void MainWindow::updateRobotStatus()
 {
   const bool nav = link_->navActive();
   const bool lane = link_->laneActive();
+  nav_display_->setCloudWanted(link_->nav3dActive() && !lane);
   nav_display_->update(nav, lane);
   for (auto & camera : cameras_) {
     camera->update();

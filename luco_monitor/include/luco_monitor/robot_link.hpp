@@ -36,6 +36,8 @@ public:
   bool stopping() const {return stop_timer_.isValid();}
   bool navActive() const;
   bool missionActive() const;
+  // 3D 주행 중: Nav2 주행 중이거나 3D Nav 미션이 위치 확인 ~ 구역까지 주행 단계 (PRECHECK, NAV_TO_ZONE)
+  bool nav3dActive() const;
   QString missionStatus() const;     // 미션 노드가 없으면 빈 문자열
   // 2D 차선 주행 (lucoCV lane_drive): /lane_drive/status. 노드가 없으면 빈 문자열
   QString laneStatus() const;
