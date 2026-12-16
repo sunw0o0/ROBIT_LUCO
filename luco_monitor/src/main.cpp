@@ -20,6 +20,12 @@ int main(int argc, char * argv[])
   rclcpp::init(argc, argv, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
   std::signal(SIGINT, onSignal);
   std::signal(SIGTERM, onSignal);
+#ifdef LUCO_WITH_RVIZ
+  // RViz(Ogre)는 Wayland 창에 못 그림 -> rviz2 처럼 XWayland(xcb)로 띄움
+  if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+    qputenv("QT_QPA_PLATFORM", "xcb");
+  }
+#endif
   QApplication app(argc, argv);
 
   // 바탕화면이 다크 모드여도 항상 같은 밝은 회색 화면으로 표시

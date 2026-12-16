@@ -29,7 +29,10 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `arm_image_topic` | `/camera/camera/color/image_raw/compressed` | `CAM_ARM` 영상 (손목 원본, 아래 오른쪽 칸) |
 | `map_frame`, `base_frame`, `lio_frame` | `map`, `base_front`, `lio_world` | TF 프레임 |
 | `lane_debug_topic` | `/lane/debug/image/compressed` | 큰 칸 `LANE` 영상 (차선 색 검출) |
-| `main_view` | `lane` | 처음 큰 칸에 보일 영상: `lane`, `arm`, `head` (실행 중에는 큰 칸 위 `VIEW` 목록으로) |
+| `main_view` | `auto` | 처음 큰 칸에 보일 것: `auto`(미션에 맞춰), `map`, `robot`, `lane`, `arm`, `head` (실행 중에는 큰 칸 위 `VIEW` 목록으로) |
+| `map_view` | `rviz` | 지도를 `rviz`(RViz 화면 그대로) / `2d`(직접 그린 지도)로. 실행 중에는 `VIEW` 옆 목록으로 |
+| `rviz_config` | `""` | RViz 지도 설정 파일. 빈 값이면 패키지의 `rviz/monitor.rviz` |
+| `camera_aspect` | `1.333` | 왼쪽 카메라 칸 비율 (가로 / 세로, 640x480 = 4:3) |
 | `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
 | `odom_frame` | `odom` | 차선 지도 좌표 |
 
@@ -48,8 +51,14 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 
 ## 카메라
 
-- 아래 두 칸은 항상 카메라 원본: 왼쪽 `CAM_HEAD`(헤드), 오른쪽 `CAM_ARM`(손목)
-- 큰 칸 `CAM_MAIN`은 위 `VIEW` 목록으로 고름: `LANE`(차선 색 검출, 기본), `ARM`(매니퓰레이터 쓸 때), `HEAD`
+화면은 세 칸: 왼쪽에 카메라 두 칸 (위 `CAM_HEAD` 헤드, 아래 `CAM_ARM` 손목, 항상 원본, 4:3), 그 오른쪽 가운데에 큰 칸 `MAIN`.
+
+- 큰 칸 `MAIN`은 위 `VIEW` 목록으로: `AUTO`(기본) = 미션에 맞춰 바뀜
+  - 3D 주행(Nav2, 3D Nav 미션) · GOTO · 대기 중 → 지도 (`MAP`)
+  - 2D 차선 주행 → 차선 검출 영상 (`LANE`)
+  - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
+- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
+- 지도가 아닐 때는 지도를, 지도일 때는 큰 칸 영상 구독을 끔
 
 `bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:
 
@@ -66,17 +75,45 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 
 `/lane_drive/status` 가 출발 준비 ~ 정리 중이면 (태스크 플래너 `LANE_DRIVE` 또는 `/lane_drive/start`):
 
-- 큰 칸 `CAM_MAIN · LANE` 에서 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 주행 중이 아니면 `NO SIGNAL`
-- `MAP_3D` 에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
+- 큰 칸 `MAIN · LANE` 에서 (AUTO) 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 주행 중이 아니면 `NO SIGNAL`
+- 지도(`MAP`)에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
   map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
 - 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
 
-## 지도 (MAP_3D)
+## 지도 (MAP)
 
-파랑 = 로봇, 초록 = 경로, 분홍 = 목표와 도착 방향, 빨강 = 라이다 점. 위치 추정은 로봇(`luco3dnav`)이 하고 여기서는 표시만 합니다.
+위치 추정은 로봇(`luco3dnav`)이 하고 여기서는 표시만 합니다. `VIEW` 옆 목록으로 `RVIZ` / `2D`.
 
-- 더블 클릭: `CAM_MAIN`과 자리 바꿔 크게 보기 / 휠: 확대·축소 / 드래그: 이동 / 오른쪽 클릭: 다시 로봇 따라가기
+**RVIZ (기본)**: RViz 화면을 그대로 넣음 (`rviz_common`, 별도 노드 `luco_monitor_rviz`). 표시 항목은 `rviz/monitor.rviz`
+(지도, 로봇 모델 + 축, 경로 `/front/plan`, 차선 지도 / 경로, 라이다 점). 이 파일을 `rviz2 -d` 로 열어 고쳐 저장해도 됨.
+
+- 왼쪽 드래그: 회전 / 가운데(Shift+왼쪽) 드래그: 이동 / 휠: 확대·축소. 시점은 로봇(`base_front`)을 따라감
+- 라이다 점(`LidarCloud`)은 3D 주행 중에만 켬 (2D 와 같은 규칙, 한 번만 받음)
+- Wayland 에서는 RViz 처럼 XWayland(xcb)로 뜸. `rviz_common` 이 없거나(맥) Qt6 이면 `2D` 만 빌드됨
+
+**ROBOT**: 같은 RViz 화면을 로봇 가까이 (`monitor.rviz` 의 Saved 시점 `Robot`). 로봇 모델의 팔 / 그리퍼 자세가
+지금 로봇 상태대로 보임 → 매니퓰레이터 미션 중 확인용. 로봇이 `/robot_description`(robot_state_publisher)과
+팔 `/joint_states` 를 내야 하고, 이 PC 에 `luco_description`(메시 파일)이 있어야 함 (Luco3DNav_ws source).
+MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓은 시점은 유지).
+
+**2D**: 파랑 = 로봇, 초록 = 경로, 분홍 = 목표와 도착 방향, 빨강 = 라이다 점.
+
+- 휠: 확대·축소 / 드래그: 이동 / 오른쪽 클릭: 다시 로봇 따라가기
 - `시작 위치 찾는 중`: 아직 위치 추정 전. `위치 갱신 멈춤`(로봇 회색): TF가 1초 넘게 안 바뀜 → IMU / LIO 확인
+
+## GOTO (지도에서 찍은 곳으로)
+
+미션 목록과 별개인 특별 기능. 큰 칸 왼쪽 위 `GOTO` 버튼.
+
+1. `GOTO` 켬 (파랑) → 로봇이 위치추정 + Nav2 를 켬 (`/mission/goto/start`). 글: `위치추정 켜는 중` → `Nav2 준비 중`
+2. `지도를 눌러 끌기` 가 뜨면 지도에서 **누른 곳 = 목표 위치, 끈 쪽 = 도착했을 때 정면(카메라) 방향**.
+   RViz 는 2D Goal Pose 도구, 2D 지도는 주황 화살표 (거의 안 끌면 로봇에서 그 점을 보는 방향). **로봇이 바로 움직입니다.**
+3. 이동 중에 다시 찍으면 목표가 바뀜. 도착하면 로봇이 위치추정 + Nav2 를 끄고 버튼도 꺼짐 (`GOTO 도착`)
+
+- 끄기 / `STOP` / `SPACE`: 취소 (스택도 꺼짐). 미션 실행 중에는 켜지지 않음
+- 준비된 뒤 `stack_idle_stop`(기본 300초) 동안 목표를 안 찍으면 로봇이 끔
+- 로봇의 `luco3dnav` 가 2026-12-16 GOTO 추가 버전이어야 함 (`mission.py` 의 `/mission/goto/start`, `/mission/goto`)
+- 2D 지도에서 GOTO 중에는 지도 이동이 가운데 버튼 드래그
 
 ## 정지와 시작
 
@@ -114,8 +151,8 @@ logEvent("WARN", "DXL J5 (ID 15) no response");
 | 위젯 | 내용 |
 |---|---|
 | `runStatePill`, `driveSourceValue`, `batteryValue`, `estopPill`, `domainValue`, `uptimeValue` | 상단 상태줄 |
-| `mainView`, `lineView`, `armView` | 영상 칸 (`camera_feed.cpp`가 갱신) |
-| `mapView` | 지도 (`MapView`, `nav_display.cpp`가 갱신) |
+| `mainView`, `lineView`, `armView` | 영상 칸 (`camera_feed.cpp`가 갱신). `mainView` 는 큰 칸이 지도가 아닐 때 |
+| `mapView` | 2D 지도 (`MapView`, `nav_display.cpp`가 갱신). 큰 칸 안. RViz 지도는 `RvizView` (`rviz_view.cpp`) |
 | `missionStateLabel`, `missionDescLabel`, `missionTimeLabel`, `missionRetryLabel`, `missionProgress`, `missionStepList` | 미션 |
 | `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 (BASE, NAV3D, DRIVE는 연결됨) |
 | `canStatePill`, `canTable`, `canBusStats` | CAN0 탭 |

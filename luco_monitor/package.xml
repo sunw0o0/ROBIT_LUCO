@@ -18,6 +18,11 @@
   <depend>std_srvs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
+  <!-- 지도 칸 RViz 화면. 없으면 2D 지도만 빌드됨 (맥) -->
+  <depend>ament_index_cpp</depend>
+  <depend>rviz_common</depend>
+  <depend>rviz_rendering</depend>
+  <exec_depend>rviz_default_plugins</exec_depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

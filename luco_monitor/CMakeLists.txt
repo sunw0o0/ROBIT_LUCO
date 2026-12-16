@@ -45,12 +45,29 @@ target_link_libraries(luco_monitor
 foreach(pkg ${MSG_PACKAGES})
   target_link_libraries(luco_monitor ${${pkg}_TARGETS})
 endforeach()
+# 지도 칸의 RViz 화면 (VIEW: RVIZ). rviz_common 이 있고 Qt5 일 때만 (RViz2 는 Qt5). 없으면 2D 지도만
+find_package(rviz_common QUIET)
+find_package(rviz_rendering QUIET)
+find_package(ament_index_cpp QUIET)
+if(rviz_common_FOUND AND rviz_rendering_FOUND AND ament_index_cpp_FOUND AND QT_VERSION_MAJOR EQUAL 5)
+  message(STATUS "luco_monitor: RViz 화면 사용")
+  target_sources(luco_monitor PRIVATE src/rviz_view.cpp include/luco_monitor/rviz_view.hpp)
+  target_compile_definitions(luco_monitor PRIVATE LUCO_WITH_RVIZ)
+  target_link_libraries(luco_monitor
+    rviz_common::rviz_common
+    rviz_rendering::rviz_rendering
+    ament_index_cpp::ament_index_cpp
+  )
+else()
+  message(STATUS "luco_monitor: rviz_common 없음 (또는 Qt6) -> RViz 화면 없이 2D 지도만")
+endif()
+
 if(APPLE)
   # 메시지 패키지의 파이썬용 라이브러리까지 링크되면 맥에서는 실행하자마자 죽음 -> 안 쓰는 라이브러리 제외
   target_link_options(luco_monitor PRIVATE -Wl,-dead_strip_dylibs)
 endif()
 
 install(TARGETS luco_monitor DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch rviz DESTINATION share/${PROJECT_NAME})
 
 ament_package()

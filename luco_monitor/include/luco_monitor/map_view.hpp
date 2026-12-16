@@ -30,15 +30,20 @@ public:
   void setOverlay(const QImage & image, double resolution, const Pose & origin);
   void setMapVisible(bool visible);   // false: /map 을 안 그림 (차선 지도만 odom 기준으로 볼 때)
   void setNotice(const QString & text);   // 가운데 위 경고 글 (빈 문자열이면 없음)
+  // GOTO 목표 찍기: 왼쪽 누른 곳 = 위치, 끌어서 놓은 쪽 = 도착했을 때 정면(카메라) 방향 -> goalPicked.
+  //  거의 안 끌었으면 방향 = 로봇에서 그 점을 보는 쪽. 켜져 있는 동안 왼쪽 드래그로 지도 이동은 안 됨 (가운데 버튼으로)
+  void setPickMode(bool enabled);
 
 signals:
   void doubleClicked();
+  void goalPicked(double x, double y, double yaw);
 
 protected:
   void paintEvent(QPaintEvent * event) override;
   void wheelEvent(QWheelEvent * event) override;
   void mousePressEvent(QMouseEvent * event) override;
   void mouseMoveEvent(QMouseEvent * event) override;
+  void mouseReleaseEvent(QMouseEvent * event) override;
   void mouseDoubleClickEvent(QMouseEvent * event) override;
 
 private:
@@ -64,4 +69,7 @@ private:
   double scale_ = 40.0;       // 실제 배율. 따라가기 중 경로가 안 들어가면 zoom_보다 작아짐
   bool follow_ = true;
   QPointF drag_from_;
+  bool pick_mode_ = false;
+  bool picking_ = false;
+  QPointF pick_from_, pick_to_;   // map 좌표
 };

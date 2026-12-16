@@ -27,6 +27,10 @@ public:
   // 라이다 점 구독 켜기 / 끄기 (3D 주행 중에만 켜서 와이파이를 아낌, 약 1 MB/s).
   // 끄면 구독 자체를 없애므로 로봇도 이 PC로 보내지 않음. 꺼질 때는 kCloudHoldMs 동안 기다렸다가 끔
   void setCloudWanted(bool wanted);
+  // true: 라이다 점을 여기서 받지 않음 (RViz 화면이 대신 받음 -> 같은 점을 두 번 받지 않게)
+  void setCloudPaused(bool paused) {cloud_paused_ = paused;}
+  // 지금 라이다 점을 받아야 하는 때인지 (3D 주행 중 + 끝난 뒤 kCloudHoldMs). RViz 의 LidarCloud 를 이것에 맞춰 켬
+  bool cloudActive() const {return cloud_active_;}
   bool localized() const {return localized_;}
 
 private:
@@ -49,7 +53,9 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr plan_sub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
   std::string cloud_topic_;
-  bool cloud_always_ = false;   // true: 미션과 상관없이 항상 받음 (파라미터 cloud_always)
+  bool cloud_always_ = false;
+  bool cloud_active_ = false;
+  bool cloud_paused_ = false;   // true: 미션과 상관없이 항상 받음 (파라미터 cloud_always)
   QElapsedTimer cloud_unwanted_;   // 3D 주행이 끝난 뒤 지난 시간
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr lane_grid_sub_, lane_known_sub_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr lane_path_sub_;

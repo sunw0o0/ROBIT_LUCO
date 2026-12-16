@@ -2,6 +2,7 @@
 
 #include <action_msgs/msg/goal_status_array.hpp>
 #include <action_msgs/srv/cancel_goal.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -32,6 +33,13 @@ public:
   // 한 단계만 실행: /mission/step/<소문자 이름> (std_srvs/Trigger). 서비스를 만든 노드가 있어야 함
   void addStep(const QString & name);
   void runStep(const QString & name);
+  // GOTO (지도에서 찍은 곳으로, 미션 목록과 별개): /mission/goto/start 로 위치추정 + Nav2 를 켜고,
+  // 준비되면(gotoState() == "ready") sendGoto 로 목표. 도착하면 로봇이 스택을 끔. 취소는 stopAll
+  void startGoto();
+  // map 좌표, yaw = 도착했을 때 정면(카메라 쪽) 방향
+  void sendGoto(double x, double y, double yaw);
+  bool gotoActive() const;           // GOTO 켜는 중 ~ 이동 중
+  QString gotoState() const;         // GOTO 상태 ('goto ' 뺀 것). GOTO 가 아니면 빈 문자열
 
   bool stopping() const {return stop_timer_.isValid();}
   bool navActive() const;
@@ -67,7 +75,8 @@ private:
 
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
-  rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_;
+  rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
