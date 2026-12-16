@@ -115,16 +115,28 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
 - 로봇의 `luco3dnav` 가 2026-12-16 GOTO 추가 버전이어야 함 (`mission.py` 의 `/mission/goto/start`, `/mission/goto`)
 - 2D 지도에서 GOTO 중에는 지도 이동이 가운데 버튼 드래그
 
-## 정지와 시작
+## 미션 (Task Planner)
 
-- `STOP` 버튼, `SPACE`(조종을 안 켰어도): 키보드 명령, Nav2 목표, 미션(`/mission/cancel`)을 모두 취소.
+로봇의 `luco_taskplanner`(`planner` 또는 `planner_bt`, 둘 중 하나만)와 연결. 단계 이름과 순서는 planner 의 `STAGES`:
+
+`S0 IDLE` → `S1 GRASP_SUPPLY`(구호물품 상자 파지, 팔) → `S2 LANE_DRIVE`(2D 차선) → `S3 NAV_3D`(3D 자율주행) → `S4 VICTIM_BOX`(팔) → `S5 DONE`
+
+- `START`: `/task_planner/start` (처음부터 끝까지). planner 가 없으면 로그에 안내만. **로봇이 바로 움직입니다.**
+- `STEP`: `MISSION` 목록에서 클릭해 고른 단계만 → `/task_planner/step/<소문자 이름>` (예: `nav_3d`)
+- `RESET`: `/task_planner/cancel` (실행 중이면 그 모듈도 취소, `FAILED` / `DONE` / `ESTOP` → `IDLE`)
+- `PAUSE`: planner 에 일시정지가 없음 (로그 안내만)
+- 표시: 단계 이름(`/task_planner/state`), 진행 글 / 실패 이유(`/task_planner/detail`, 길면 잘림 → 마우스를 올리면 전체),
+  `t_state` = 지금 상태가 된 뒤 지난 시간. `FAILED` / `ESTOP` 이면 멈춘 단계를 굵게 둔 채 표시
+- 큰 칸 `AUTO`: `LANE_DRIVE` = `LANE`, `NAV_3D` = 지도, 팔 단계 = `ROBOT`
+- `PLANNER` 램프: planner 가 떠 있으면 켜짐 (`FAILED` 주황, `ESTOP` 빨강). 상단 `E-STOP`: `/estop`(Bool) 을 보내는 노드가 없으면 `N/A`
+- `GOTO` 는 planner 가 단계를 실행 중이면 켜지지 않음
+
+## 정지
+
+- `STOP` 버튼, `SPACE`(조종을 안 켰어도): 키보드 명령, Task Planner(`/task_planner/cancel`), 3D 미션(`/mission/cancel`),
+  planner 없이 시작한 차선 주행(`/lane_drive/cancel`), Nav2 목표를 모두 취소.
   취소가 상태 토픽으로 확인될 때까지 다시 요청하고 속도 0을 보냄. 5초 안에 확인이 안 되면 로그에 `STOP 실패`
 - **비상정지가 아닙니다.** 통신이 끊기면 로봇에 전달되지 않고, 조이스틱 명령은 막지 못합니다.
-- `START`: 대기 중인 미션 출발 (`/mission/start`). 미션 노드는 `bringup_luco`가 같이 켬. 끝나거나 취소된 뒤 다시 누르면 다시 출발. **로봇이 바로 움직입니다.**
-- `STEP`: `MISSION` 목록에서 클릭해 고른 단계만 실행. 실행 중인 단계는 굵게 표시
-  - 지금 되는 단계: `S1 PRECHECK`(위치추정·Nav2 준비 확인, 안 움직임), `S2 NAV_TO_ZONE`(목표로 주행, **바로 움직임**)
-  - 나머지(S3~S7)는 `/mission/step/<소문자 이름>`(예: `/mission/step/grasp`, `std_srvs/Trigger`) 서비스를 만들면 `STEP`으로 실행됨.
-    `START`에는 들어가지 않고, `STOP`은 Nav2와 `/mission/cancel`만 취소하므로 새 단계의 정지는 따로 연결해야 함
 
 ## 키보드 조종 (TELEOP)
 
@@ -154,7 +166,7 @@ logEvent("WARN", "DXL J5 (ID 15) no response");
 | `mainView`, `lineView`, `armView` | 영상 칸 (`camera_feed.cpp`가 갱신). `mainView` 는 큰 칸이 지도가 아닐 때 |
 | `mapView` | 2D 지도 (`MapView`, `nav_display.cpp`가 갱신). 큰 칸 안. RViz 지도는 `RvizView` (`rviz_view.cpp`) |
 | `missionStateLabel`, `missionDescLabel`, `missionTimeLabel`, `missionRetryLabel`, `missionProgress`, `missionStepList` | 미션 |
-| `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 (BASE, NAV3D, DRIVE는 연결됨) |
+| `hbBase`, `hbNav`, `hbDrive`, `hbVision`, `hbArm`, `hbPlanner` | 하트비트 램프 (BASE, NAV3D, DRIVE, PLANNER 는 연결됨) |
 | `canStatePill`, `canTable`, `canBusStats` | CAN0 탭 |
 | `dxlSummaryPill`, `dxlTable` | Dynamixel 탭 (J1~J7, 실제 이름으로 수정) |
 | `eventLog` | 이벤트 로그 |

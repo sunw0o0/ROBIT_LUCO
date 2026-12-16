@@ -85,9 +85,16 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
   planner_state_sub_ = node_->create_subscription<std_msgs::msg::String>(
     kPlannerStateTopic, rclcpp::QoS(10).reliable(),
     [this](const std_msgs::msg::String & m) {
-      planner_state_ = QString::fromStdString(m.data);
+      const QString s = QString::fromStdString(m.data);
+      if (s != planner_state_) {
+        planner_since_.start();
+      }
+      planner_state_ = s;
       planner_age_.start();
     });
+  lane_cancel_ = node_->create_client<Trigger>("/lane_drive/cancel");
+  estop_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
+    "/estop", rclcpp::QoS(10), [this](const std_msgs::msg::Bool & m) {estop_pressed_ = m.data;});
   planner_detail_sub_ = node_->create_subscription<std_msgs::msg::String>(
     "/task_planner/detail", rclcpp::QoS(1).reliable().transient_local(),
     [this](const std_msgs::msg::String & m) {
@@ -219,6 +226,19 @@ bool RobotLink::plannerActive() const
   return !s.isEmpty() && s != "IDLE" && s != "DONE" && s != "FAILED" && s != "ESTOP";
 }
 
+qint64 RobotLink::plannerStateMs() const
+{
+  return planner_since_.isValid() ? planner_since_.elapsed() : 0;
+}
+
+int RobotLink::estop() const
+{
+  if (node_->count_publishers("/estop") == 0) {
+    return -1;
+  }
+  return estop_pressed_ ? 1 : 0;
+}
+
 QString RobotLink::guardState() const
 {
   return fresh(guard_age_, kAliveMs) ? guard_state_ : QString();
@@ -234,6 +254,12 @@ void RobotLink::sendCancels()
   // (Nav2 목표만 취소하면 미션이 실패로 보고 다시 보내고, 미션만 취소하면 플래너가 FAILED 로 감)
   if (plannerActive() && planner_cancel_->service_is_ready()) {
     planner_cancel_->async_send_request(
+      std::make_shared<Trigger::Request>(), [](rclcpp::Client<Trigger>::SharedFuture) {});
+    stop_had_target_ = true;
+  }
+  // planner 없이 /lane_drive/start 로 시작한 차선 주행 (planner 가 돌리는 중이면 planner cancel 이 멈춤)
+  if (!plannerActive() && laneActive() && lane_cancel_->service_is_ready()) {
+    lane_cancel_->async_send_request(
       std::make_shared<Trigger::Request>(), [](rclcpp::Client<Trigger>::SharedFuture) {});
     stop_had_target_ = true;
   }
@@ -256,6 +282,7 @@ void RobotLink::sendCancels()
 void RobotLink::stopAll()
 {
   planner_cancel_->prune_pending_requests();
+  lane_cancel_->prune_pending_requests();
   mission_cancel_->prune_pending_requests();
   for (auto & a : actions_) {
     a.cancel->prune_pending_requests();
@@ -270,7 +297,7 @@ void RobotLink::tickStop()
   if (!stopping()) {
     return;
   }
-  const bool active = navActive() || missionActive() || plannerActive();
+  const bool active = navActive() || missionActive() || plannerActive() || laneActive();
   if (!active && stop_timer_.elapsed() >= kStopMinMs) {
     stop_timer_.invalidate();
     emit log("INFO", stop_had_target_ ? "STOP 완료: Task Planner / 미션 / Nav2 취소 확인" :

@@ -6,6 +6,7 @@
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
@@ -58,6 +59,9 @@ public:
   QString plannerState() const;
   QString plannerDetail() const {return planner_detail_;}
   bool plannerActive() const;        // 단계를 실행 중
+  qint64 plannerStateMs() const;     // 지금 Task Planner 상태가 된 뒤 지난 시간 [ms]
+  // /estop (Bool, planner 와 같은 토픽): -1 = 보내는 노드 없음, 0 = 풀림, 1 = 눌림
+  int estop() const;
 
 signals:
   void log(const QString & level, const QString & text);
@@ -84,7 +88,10 @@ private:
   rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_state_sub_, planner_detail_sub_;
   QString planner_state_, planner_detail_;
-  QElapsedTimer planner_age_;
+  QElapsedTimer planner_age_, planner_since_;
+  rclcpp::Client<Trigger>::SharedPtr lane_cancel_;   // planner 없이 /lane_drive/start 로 시작한 차선 주행도 STOP
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
+  bool estop_pressed_ = false;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;

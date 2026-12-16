@@ -235,6 +235,9 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   connect(ui->pauseButton, &QPushButton::clicked, this, [this]() {
       logEvent("WARN", "PAUSE: Task Planner 에 일시정지 없음 (STOP 또는 RESET 사용)");
     });
+  // 진행 글이 길어도 MISSION 칸이 넓어지지 않게 (넘치면 잘림, 마우스를 올리면 전체). 안 하면 큰 칸이 줄어듦
+  ui->missionDescLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  ui->missionStateLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   // RESET: Task Planner 취소 (실행 중이면 그 모듈도 취소, FAILED -> IDLE)
   connect(ui->resetButton, &QPushButton::clicked, this, [this]() {link_->resetPlanner();});
 
@@ -451,6 +454,11 @@ void MainWindow::updateRobotStatus()
   }
 
   setLamp(ui->hbBase, link_->baseAlive() ? "ok" : "off", "BASE");
+  setLamp(ui->hbPlanner, planner.isEmpty() ? "off" : planner == "FAILED" ? "warn" :
+    planner == "ESTOP" ? "error" : "ok", "PLANNER");
+  const int estop = link_->estop();
+  setLamp(ui->estopPill, estop < 0 ? "off" : estop > 0 ? "error" : "ok",
+    estop < 0 ? "N/A" : estop > 0 ? "PRESSED" : "OK");
   setLamp(ui->hbNav, nav_display_->localized() ? "ok" : "off", "NAV3D");
   const QString guard = link_->guardState();
   const bool guard_fault = guard == "STOP" || guard == "LOCKOUT";
@@ -482,6 +490,10 @@ void MainWindow::updateRobotStatus()
     }
   }
   ui->missionDescLabel->setText(desc);
+  ui->missionDescLabel->setToolTip(desc);
+  ui->missionTimeLabel->setText(planner.isEmpty() ? QString("--") :
+    QString("%1 s").arg(link_->plannerStateMs() / 1000.0, 0, 'f', 1));
+  ui->missionRetryLabel->setText("--");   // Task Planner 가 재시도 횟수를 내지 않음
   showMissionStep(planner);   // 단계 목록 = Task Planner 단계 (GOTO 는 별개)
   updateCan();
 }
@@ -546,10 +558,10 @@ void MainWindow::updateCan()
       QStringList cells;
       if (name == "BUS") {
         // RX [Hz] 칸 = 버스 전체 수신 프레임/s
-        cells = {name, "-", kv.value("rx_fps", "--"), "--", kv.value("state", message)};
+        cells = QStringList{name, "-", kv.value("rx_fps", "--"), "--", kv.value("state", message)};
       } else {
         const int id = kv.value("id", QString::fromStdString(st.hardware_id)).toInt();
-        cells = {name, QString("%1/0x%2").arg(id).arg(QString::number(id, 16).toUpper().rightJustified(2, '0')),
+        cells = QStringList{name, QString("%1/0x%2").arg(id).arg(QString::number(id, 16).toUpper().rightJustified(2, '0')),
           kv.value("rx_hz", "--"), kv.value("last_ms", "--"), message};
       }
       setTableRow(table, row, cells, level >= DiagnosticStatus::ERROR);
@@ -627,6 +639,14 @@ void MainWindow::showMissionStep(const QString & state)
 
 QString MainWindow::autoMainView() const
 {
+  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도. 팔 단계는 아래
+  const QString stage = link_->plannerState();
+  if (stage == "LANE_DRIVE") {
+    return "LANE";
+  }
+  if (stage == "NAV_3D") {
+    return "MAP";
+  }
   if (link_->laneActive()) {
     return "LANE";
   }
@@ -709,7 +729,8 @@ void MainWindow::applyMainView()
 void MainWindow::onGotoToggled(bool on)
 {
   if (on) {
-    if (link_->missionActive() && !link_->gotoActive()) {
+    // Task Planner 가 다른 단계(차선, 팔)를 돌리는 중이어도 안 됨: GOTO 가 Nav2 로 따로 움직임
+    if ((link_->missionActive() && !link_->gotoActive()) || link_->plannerActive()) {
       logEvent("WARN", "GOTO: 미션 실행 중. 끝나거나 STOP 한 뒤에");
       goto_button_->setChecked(false);
       return;
