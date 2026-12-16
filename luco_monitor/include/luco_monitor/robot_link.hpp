@@ -51,6 +51,18 @@ public:
   QString laneStatus() const;
   bool laneActive() const;           // 출발 준비 ~ 정리 중 (waiting_start / succeeded / failed 가 아님)
   QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
+  // 카메라 장착 보정 (lucoCV lane_nav camera_calib_tf, 로봇이 pan_node 를 켜서 돌리며 잼):
+  //  mode "camera" = 각도 (/camera_calib_tf/calibrate_camera, pan 축 보정은 그대로)
+  //       "mount"  = 축 + 각도 (/camera_calib_tf/calibrate_mount)
+  //       "quick"  = 지금 pan 그대로 각도만 (/camera_calib_tf/calibrate, pan_node 안 켬)
+  void startCalib(const QString & mode);
+  bool calibAvailable(const QString & mode) const;   // 서비스가 있음
+  // /camera_calib/status: running[: 단계] / ok: .. / saved: .. / not_saved: .. / failed: ..
+  // camera_calib_tf 가 없으면 빈 문자열
+  QString calibStatus() const;
+  bool calibRunning() const;
+  // 상자 위치추정 중 (lucoCV box_pose_node 가 active, /box_pose_node/state)
+  bool boxActive() const;
   bool baseAlive() const;
   bool joystickActive() const;
 
@@ -78,6 +90,9 @@ private:
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
+  std::map<QString, rclcpp::Client<Trigger>::SharedPtr> calib_;   // mode -> 서비스
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr calib_sub_, box_sub_;
+  QString calib_status_, box_state_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;

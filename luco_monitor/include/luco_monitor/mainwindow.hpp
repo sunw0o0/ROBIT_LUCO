@@ -70,6 +70,11 @@ private:
   void onGoalPicked(double x, double y, double yaw);
   void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
   void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
+  // ---- 카메라 장착 보정 (CAM CALIB) ----
+  void onCalibClicked(const QString & mode);   // camera / mount / quick (RobotLink::startCalib)
+  void updateCalib();                     // 10 Hz: 상태 글, 재는 중에는 버튼 끄기
+  // ---- 상자 위치추정 (box_pose_node active) ----
+  void updateBoxMode();                   // 10 Hz: 헤드 칸을 검출 디버그 영상으로
 
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
@@ -103,6 +108,12 @@ private:
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
+  QString calib_shown_;      // 상태 글에 보인 /camera_calib/status
+  QElapsedTimer calib_since_;   // 버튼을 누른 뒤 (로봇이 running 을 낼 때까지 버튼을 끔)
+  std::string head_topic_, box_debug_topic_;
+  bool rviz_box_on_ = false;   // RViz 의 BoxCloud / BoxMarkers 를 켰는지
+  bool fitting_ = false;       // fitCameraBoxes 안 (너비를 바꾸면 다시 Resize 가 와서 무한 재귀)
+  int fit_prev_ = -1;          // 바로 전 너비: A -> B -> A 로 오가면 멈춤 (레이아웃 진동)
 
   QTimer uptime_timer_;
   QElapsedTimer uptime_;

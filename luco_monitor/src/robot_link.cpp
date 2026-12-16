@@ -14,6 +14,8 @@ constexpr qint64 kAliveMs = 1000;
 
 const char * const kMissionTopic = "/mission/status";
 const char * const kLaneTopic = "/lane_drive/status";
+const char * const kCalibTopic = "/camera_calib/status";   // lucoCV lane_nav camera_calib_tf
+const char * const kBoxStateTopic = "/box_pose_node/state";  // lucoCV box_pose (라이프사이클 상태)
 const char * const kGotoPrefix = "goto ";   // GOTO 중 미션 상태 앞에 붙음 (mission.py)
 
 // 진행 중인 상태인지 (대기 / 끝 / 실패가 아님). GOTO 상태는 'goto ' 를 뺀 뒤 봄
@@ -75,6 +77,30 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
         emit log(s.startsWith("failed") ? "WARN" : "INFO", "lane: " + s);
       }
       lane_status_ = s;
+    });
+
+  // 카메라 장착 보정
+  calib_["camera"] = node_->create_client<Trigger>("/camera_calib_tf/calibrate_camera");
+  calib_["mount"] = node_->create_client<Trigger>("/camera_calib_tf/calibrate_mount");
+  calib_["quick"] = node_->create_client<Trigger>("/camera_calib_tf/calibrate");
+  calib_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kCalibTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != calib_status_ && !calib_status_.isEmpty() && !s.startsWith("running")) {
+        // 처음 받는 값(지난 결과)은 로그에 안 남김
+        emit log(s.startsWith("ok") || s.startsWith("saved") ? "INFO" : "WARN", "보정: " + s);
+      }
+      calib_status_ = s;
+    });
+  box_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kBoxStateTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != box_state_) {
+        emit log("INFO", "box_pose: " + s);
+      }
+      box_state_ = s;
     });
 
   guard_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -188,6 +214,43 @@ bool RobotLink::laneActive() const
 QString RobotLink::guardState() const
 {
   return fresh(guard_age_, kAliveMs) ? guard_state_ : QString();
+}
+
+void RobotLink::startCalib(const QString & mode)
+{
+  const auto it = calib_.find(mode);
+  if (it == calib_.end()) {
+    return;
+  }
+  if (calibRunning()) {
+    emit log("WARN", "보정: 이미 재는 중");
+  } else if (!it->second->service_is_ready()) {
+    emit log("WARN", QString("보정: %1 없음 (로봇 lane_nav camera_calib_tf / bringup lane_calib_tf 확인)")
+      .arg(it->second->get_service_name()));
+  } else {
+    callStart(it->second, "보정");
+  }
+}
+
+bool RobotLink::calibAvailable(const QString & mode) const
+{
+  const auto it = calib_.find(mode);
+  return it != calib_.end() && it->second->service_is_ready();
+}
+
+QString RobotLink::calibStatus() const
+{
+  return node_->count_publishers(kCalibTopic) > 0 ? calib_status_ : QString();
+}
+
+bool RobotLink::calibRunning() const
+{
+  return calibStatus().startsWith("running");
+}
+
+bool RobotLink::boxActive() const
+{
+  return node_->count_publishers(kBoxStateTopic) > 0 && box_state_ == "active";
 }
 
 bool RobotLink::baseAlive() const {return fresh(odom_age_, kAliveMs);}
