@@ -91,29 +91,32 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
 
 void NavDisplay::setCloudWanted(bool wanted)
 {
-  wanted = wanted || cloud_always_;
+  wanted = (wanted || cloud_always_) && !cloud_topic_.empty();
   if (wanted) {
     cloud_unwanted_.invalidate();
-    if (!cloud_sub_ && !cloud_topic_.empty()) {
-      cloud_sub_ = node_->create_subscription<sensor_msgs::msg::PointCloud2>(
-        cloud_topic_, rclcpp::SensorDataQoS().keep_last(1),
-        [this](const sensor_msgs::msg::PointCloud2 & m) {onCloud(m);});
-      RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 시작: %s", cloud_topic_.c_str());
+    cloud_active_ = true;
+  } else if (cloud_active_) {
+    if (!cloud_unwanted_.isValid()) {
+      cloud_unwanted_.start();
     }
-    return;
+    if (cloud_unwanted_.elapsed() >= kCloudHoldMs) {
+      cloud_active_ = false;
+      cloud_unwanted_.invalidate();
+    }
   }
-  if (!cloud_sub_) {
-    return;
-  }
-  if (!cloud_unwanted_.isValid()) {
-    cloud_unwanted_.start();
-  }
-  if (cloud_unwanted_.elapsed() >= kCloudHoldMs) {
+
+  const bool subscribe = cloud_active_ && !cloud_paused_;
+  if (subscribe && !cloud_sub_) {
+    cloud_sub_ = node_->create_subscription<sensor_msgs::msg::PointCloud2>(
+      cloud_topic_, rclcpp::SensorDataQoS().keep_last(1),
+      [this](const sensor_msgs::msg::PointCloud2 & m) {onCloud(m);});
+    RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 시작: %s", cloud_topic_.c_str());
+  } else if (!subscribe && cloud_sub_) {
     cloud_sub_.reset();
-    cloud_unwanted_.invalidate();
     cloud_age_.invalidate();
     view_->setScan({});
-    RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 멈춤 (3D 주행 아님)");
+    RCLCPP_INFO(node_->get_logger(), "라이다 점 받기 멈춤 (%s)",
+      cloud_active_ ? "RViz 화면이 받음" : "3D 주행 아님");
   }
 }
 

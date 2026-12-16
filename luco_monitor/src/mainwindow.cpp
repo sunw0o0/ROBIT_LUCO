@@ -7,7 +7,16 @@
 #include <QDateTime>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QSignalBlocker>
 #include <QStyle>
+
+#include <cmath>
+
+#ifdef LUCO_WITH_RVIZ
+#include <ament_index_cpp/get_package_share_directory.hpp>
+
+#include "luco_monitor/rviz_view.hpp"
+#endif
 
 namespace
 {
@@ -99,42 +108,92 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   link_ = std::make_unique<RobotLink>(node_);
   connect(link_.get(), &RobotLink::log, this, &MainWindow::logEvent);
   nav_display_ = std::make_unique<NavDisplay>(node_, ui->mapView);
-  connect(ui->mapView, &MapView::doubleClicked, this, &MainWindow::swapMapAndMain);
 
-  // ---- 카메라: 압축 영상 토픽 (""이면 끔) ----
-  // 아래 두 칸: 카메라 원본 (헤드, 손목)
+  camera_aspect_ = node_->declare_parameter<double>("camera_aspect", 4.0 / 3.0);
+  ui->lineViewBox->installEventFilter(this);
+
+  // ---- 큰 칸(MAIN): 미션에 맞춰 지도 또는 영상. 아래 두 칸은 항상 헤드 / 손목 원본 ----
   const auto head_topic = node_->declare_parameter<std::string>(
     "head_image_topic", "/head/camera/color/image_raw/compressed");
   const auto arm_topic = node_->declare_parameter<std::string>(
     "arm_image_topic", "/camera/camera/color/image_raw/compressed");
-  // 큰 칸: 차선 색 검출 영상 (lucoCV lane_grid_node) 또는 매니퓰레이터(손목) 카메라. 위 VIEW 목록으로 바꿈
   const auto lane_topic = node_->declare_parameter<std::string>(
-    "lane_debug_topic", "/lane/debug/image/compressed");
+    "lane_debug_topic", "/lane/debug/image/compressed");   // 차선 색 검출 영상 (lucoCV lane_grid_node)
   main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic}};
   cameras_.push_back(std::make_unique<CameraFeed>(
-    node_, lane_topic, "CAM_MAIN · LANE", ui->mainViewBox, ui->mainView));
+    node_, "", "MAIN", ui->mainViewBox, ui->mainView));   // 토픽은 applyMainView 가 정함
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, head_topic, "CAM_HEAD", ui->lineViewBox, ui->lineView));
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, arm_topic, "CAM_ARM", ui->armViewBox, ui->armView));
 
-  auto * view_row = new QHBoxLayout();
-  view_row->setContentsMargins(0, 0, 0, 0);
-  view_row->addStretch(1);
-  view_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
-  auto * view_combo = new QComboBox(ui->mainViewBox);
-  view_combo->setObjectName("mainViewCombo");
-  view_combo->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+  // 큰 칸 위 줄: GOTO 버튼 + 상태 글 ... VIEW 목록 (+ 지도일 때 2D / RVIZ)
+  auto * main_row = new QHBoxLayout();
+  main_row->setContentsMargins(0, 0, 0, 0);
+  goto_button_ = new QPushButton("GOTO", ui->mainViewBox);
+  goto_button_->setObjectName("gotoButton");
+  goto_button_->setCheckable(true);
+  goto_button_->setStyleSheet(
+    "QPushButton#gotoButton:checked { background: #1f6fd0; color: white; border-color: #1f6fd0; }");
+  goto_button_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 버튼이 먹지 않게
+  goto_button_->setToolTip(
+    "지도에서 찍은 곳으로 이동 (미션과 별개).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 지도를 눌러 끌기"
+    "(누른 곳 = 위치, 끈 쪽 = 도착 때 정면).\n도착하면 다 끄고 버튼도 꺼짐. 끄거나 STOP: 취소");
+  goto_label_ = new QLabel(ui->mainViewBox);
+  main_row->addWidget(goto_button_);
+  main_row->addWidget(goto_label_, 1);
+  main_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
+  view_combo_ = new QComboBox(ui->mainViewBox);
+  view_combo_->setObjectName("mainViewCombo");
+  view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+  view_combo_->setToolTip(
+    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서");
+  view_combo_->addItem("AUTO");
+  view_combo_->addItem("MAP");
+#ifdef LUCO_WITH_RVIZ
+  view_combo_->addItem("ROBOT");
+#endif
   for (const auto & source : main_sources_) {
-    view_combo->addItem(source.first);
+    view_combo_->addItem(source.first);
   }
-  view_row->addWidget(view_combo);
-  ui->mainViewBoxLayout->insertLayout(0, view_row);
-  connect(view_combo, qOverload<int>(&QComboBox::currentIndexChanged), this, &MainWindow::setMainView);
+  main_row->addWidget(view_combo_);
+  ui->mainViewBoxLayout->insertLayout(0, main_row);
+  connect(view_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+    [this](int) {applyMainView();});
   const auto main_view = QString::fromStdString(
-    node_->declare_parameter<std::string>("main_view", "lane")).toUpper();
-  const int start_index = view_combo->findText(main_view);
-  view_combo->setCurrentIndex(start_index < 0 ? 0 : start_index);
+    node_->declare_parameter<std::string>("main_view", "auto")).toUpper();
+  view_combo_->setCurrentIndex(std::max(0, view_combo_->findText(main_view)));
+
+  connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
+  connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
+  goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
+    "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
+    [this](const geometry_msgs::msg::PoseStamped & m) {
+      const auto & q = m.pose.orientation;
+      onGoalPicked(m.pose.position.x, m.pose.position.y,
+        std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)));
+    });
+
+  // 지도: 2D(직접 그린 지도) / RVIZ(RViz 화면 그대로). rviz_common 없이 빌드됐으면 2D만
+  const auto map_view = QString::fromStdString(
+    node_->declare_parameter<std::string>("map_view", "rviz")).toUpper();
+#ifdef LUCO_WITH_RVIZ
+  map_combo_ = new QComboBox(ui->mainViewBox);
+  map_combo_->setObjectName("mapViewCombo");
+  map_combo_->setFocusPolicy(Qt::NoFocus);
+  map_combo_->addItems({"2D", "RVIZ"});
+  map_combo_->setCurrentIndex(map_view == "2D" ? 0 : 1);
+  main_row->addWidget(map_combo_);
+  connect(map_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+    [this](int) {applyMainView();});
+#else
+  if (map_view == "RVIZ") {
+    RCLCPP_WARN(node_->get_logger(), "rviz_common 없이 빌드됨 -> 2D 지도만 표시");
+  }
+#endif
+  // RViz(Ogre) 화면은 창이 실제로 뜬 뒤에 만들어야 그려짐 -> 이벤트 루프가 돌 때
+  QTimer::singleShot(0, this, [this]() {applyMainView();});
 
   connect(&status_timer_, &QTimer::timeout, this, &MainWindow::updateRobotStatus);
   status_timer_.start(100);
@@ -186,6 +245,9 @@ MainWindow::~MainWindow()
 
 bool MainWindow::eventFilter(QObject * obj, QEvent * event)
 {
+  if (obj == ui->lineViewBox && event->type() == QEvent::Resize) {
+    fitCameraBoxes();
+  }
   const bool is_key_event =
     event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease;
   if (!is_key_event || !isActiveWindow()) {
@@ -338,8 +400,19 @@ void MainWindow::updateRobotStatus()
 {
   const bool nav = link_->navActive();
   const bool lane = link_->laneActive();
+  nav_display_->setCloudPaused(rviz_shown_);   // RViz 화면이면 점은 RViz 가 받음
   nav_display_->setCloudWanted(link_->nav3dActive() && !lane);
+#ifdef LUCO_WITH_RVIZ
+  if (rviz_view_ != nullptr) {
+    const bool cloud = rviz_shown_ && nav_display_->cloudActive();
+    if (cloud != rviz_cloud_on_) {
+      rviz_cloud_on_ = cloud;
+      rviz_view_->setDisplayEnabled("LidarCloud", cloud);
+    }
+  }
+#endif
   nav_display_->update(nav, lane);
+  applyMainView();
   for (auto & camera : cameras_) {
     camera->update();
   }
@@ -366,14 +439,19 @@ void MainWindow::updateRobotStatus()
   setLamp(ui->hbDrive, guard.isEmpty() ? "off" : guard_fault ? "error" : "ok",
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
+  updateGoto();
   const QString mission = link_->missionStatus();
-  if (lane) {
+  if (!link_->gotoState().isEmpty()) {
+    ui->missionDescLabel->setText("GOTO: " + link_->gotoState());
+  } else if (lane) {
     ui->missionDescLabel->setText("차선 주행: " + link_->laneStatus());
   } else {
     ui->missionDescLabel->setText(
       mission.isEmpty() ? (nav ? "Nav2 주행 중" : "대기 중") : "Nav 미션: " + mission);
   }
-  showMissionStep(mission);
+  if (link_->gotoState().isEmpty()) {
+    showMissionStep(mission);   // GOTO 는 미션 단계 목록과 별개
+  }
 }
 
 QString MainWindow::stepName(int row) const
@@ -410,34 +488,241 @@ void MainWindow::showMissionStep(const QString & status)
   }
 }
 
-void MainWindow::setMainView(int index)
+QString MainWindow::autoMainView() const
 {
-  if (index < 0 || index >= static_cast<int>(main_sources_.size()) || cameras_.empty()) {
-    return;
+  if (link_->laneActive()) {
+    return "LANE";
   }
-  const auto & source = main_sources_[index];
-  cameras_[0]->setTopic(source.second);
-  cameras_[0]->setName("CAM_MAIN · " + source.first);
+  if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
+    return "MAP";
+  }
+  if (link_->missionActive()) {
+    // 3D 주행이 아닌 미션 단계 (팔 준비, 파지 등): RViz 로봇 모델. RViz 가 없으면 손목 카메라
+    return rviz_failed_ || view_combo_->findText("ROBOT") < 0 ? "ARM" : "ROBOT";
+  }
+  return "MAP";
 }
 
-void MainWindow::swapMapAndMain()
+void MainWindow::applyMainView()
 {
-  map_large_ = !map_large_;
-  QWidget * large = map_large_ ? ui->mapViewBox : ui->mainViewBox;
-  QWidget * small = map_large_ ? ui->mainViewBox : ui->mapViewBox;
-  // 작은 칸에 들어갈 때 CAM_MAIN의 최소 크기 때문에 창이 커지지 않게
-  ui->mainView->setMinimumSize(map_large_ ? QSize(180, 120) : QSize(400, 225));
-  ui->mapView->setMinimumSize(map_large_ ? QSize(400, 225) : QSize(180, 120));
-  ui->viewGrid->removeWidget(large);
-  ui->viewGrid->removeWidget(small);
-  // 큰 칸: 왼쪽 위 (2열), 작은 칸: 오른쪽 세로 칸 (2행) — mainwindow.ui의 viewGrid 배치와 같게
-  ui->viewGrid->addWidget(large, 0, 0, 1, 2);
-  ui->viewGrid->addWidget(small, 0, 2, 2, 1);
+  if (view_combo_ == nullptr || cameras_.empty()) {
+    return;
+  }
+#ifdef LUCO_WITH_RVIZ
+  if (map_combo_ == nullptr) {
+    return;   // 생성자에서 목록을 만드는 중 (처음 화면은 생성자 끝의 singleShot 에서)
+  }
+#endif
+  const bool is_auto = view_combo_->currentText() == "AUTO";
+  const QString view = is_auto ? autoMainView() : view_combo_->currentText();
+  QString view_name = view;
+  bool want_rviz = false;
+#ifdef LUCO_WITH_RVIZ
+  // ROBOT 은 늘 RViz (2D 지도로는 팔을 못 보여 줌). RViz 를 못 만들었으면 손목 카메라
+  if (view == "ROBOT" && rviz_failed_) {
+    view_name = "ARM";
+  }
+  want_rviz = (view_name == "ROBOT" || map_combo_->currentIndex() == 1) && !rviz_failed_;
+  map_combo_->setVisible(view_name == "MAP");
+#endif
+  if (view_name == main_shown_ && is_auto == main_auto_ && want_rviz == want_rviz_) {
+    return;
+  }
+  const QString before = main_shown_;
+  main_shown_ = view_name;
+  main_auto_ = is_auto;
+  want_rviz_ = want_rviz;
+  const QString suffix = is_auto ? "  (AUTO)" : "";
+
+  const bool map = view_name == "MAP" || view_name == "ROBOT";   // RViz / 2D 지도 칸
+  if (map) {
+    cameras_[0]->setName("MAIN · " + view_name + suffix);
+    cameras_[0]->setTopic("");   // 지도일 때는 영상 구독을 없앰 (와이파이 절약)
+  } else {
+    for (const auto & source : main_sources_) {
+      if (source.first == view_name) {
+        cameras_[0]->setName("MAIN · " + view_name + suffix);
+        cameras_[0]->setTopic(source.second);
+      }
+    }
+  }
+  ui->mainView->setVisible(!map);
+#ifdef LUCO_WITH_RVIZ
+  if (map && want_rviz && rviz_view_ == nullptr) {
+    createRviz();
+  }
+  rviz_shown_ = want_rviz && rviz_view_ != nullptr;
+  if (rviz_view_ != nullptr) {
+    rviz_view_->setVisible(map && rviz_shown_);
+    // MAP <-> ROBOT 사이에서만 시점을 바꿈 (같은 보기에서 사용자가 돌려 놓은 시점은 그대로)
+    if (map && (view_name != before || rviz_view_just_made_)) {
+      rviz_view_->setViewPreset(view_name == "ROBOT" ? "Robot" : "Map");
+    }
+    rviz_view_just_made_ = false;
+  }
+#endif
+  ui->mapView->setVisible(map && !rviz_shown_);
+}
+
+// ============================================================
+// GOTO: 지도에서 찍은 곳으로 (미션 목록과 별개)
+// ============================================================
+
+void MainWindow::onGotoToggled(bool on)
+{
+  if (on) {
+    if (link_->missionActive() && !link_->gotoActive()) {
+      logEvent("WARN", "GOTO: 미션 실행 중. 끝나거나 STOP 한 뒤에");
+      goto_button_->setChecked(false);
+      return;
+    }
+    if (view_combo_->currentText() != "AUTO" && view_combo_->currentText() != "MAP") {
+      view_combo_->setCurrentText("AUTO");   // 목표를 찍으려면 지도가 보여야 함
+    }
+    goto_seen_ = false;
+    goto_since_.start();
+    link_->startGoto();
+    setPickMode(true);
+  } else {
+    setPickMode(false);
+    goto_since_.invalidate();
+    if (link_->gotoActive()) {
+      logEvent("INFO", "GOTO 끔 -> 취소");
+      link_->stopAll();
+    }
+  }
+  updateGoto();
+}
+
+void MainWindow::setPickMode(bool on)
+{
+  ui->mapView->setPickMode(on);
+#ifdef LUCO_WITH_RVIZ
+  if (rviz_view_ != nullptr) {
+    rviz_view_->setGoalTool(on);
+  }
+#endif
+}
+
+void MainWindow::onGoalPicked(double x, double y, double yaw)
+{
+  if (!goto_button_->isChecked()) {
+    return;
+  }
+#ifdef LUCO_WITH_RVIZ
+  if (rviz_view_ != nullptr && rviz_shown_) {
+    rviz_view_->setGoalTool(true);   // RViz 는 한 번 찍으면 기본 도구로 돌아감 -> 다시 찍을 수 있게
+  }
+#endif
+  if (link_->stopping()) {
+    logEvent("WARN", "GOTO: STOP 처리 중");
+    return;
+  }
+  link_->sendGoto(x, y, yaw);
+}
+
+void MainWindow::updateGoto()
+{
+  if (goto_button_ == nullptr) {
+    return;
+  }
+  const bool on = goto_button_->isChecked();
+  const bool active = link_->gotoActive();
+  const QString state = link_->gotoState();
+  if (on && active) {
+    goto_seen_ = true;
+  }
+  // 로봇이 끝냈거나(도착 / 실패 / 취소) 시작하지 못했으면 버튼 끄기
+  if (on && ((goto_seen_ && !active) ||
+    (!goto_seen_ && goto_since_.isValid() && goto_since_.elapsed() > 10000)))
+  {
+    if (!goto_seen_) {
+      logEvent("WARN", "GOTO: 로봇이 시작하지 않음 (mission 노드 / 로그 확인)");
+    }
+    QSignalBlocker block(goto_button_);
+    goto_button_->setChecked(false);
+    setPickMode(false);
+    goto_since_.invalidate();
+  }
+
+  QString text;
+  if (goto_button_->isChecked()) {
+    if (!goto_seen_ || state == "localizing") {
+      text = "위치추정 켜는 중...";
+    } else if (state == "waiting_nav") {
+      text = "Nav2 준비 중...";
+    } else if (state == "ready") {
+      text = "지도를 눌러 끌기: 위치 + 정면 방향";
+    } else if (state.startsWith("navigating")) {
+      text = "이동 중 " + state.mid(10).trimmed() + " (다시 찍으면 바꿈)";
+    } else {
+      text = state;
+    }
+  } else if (state == "succeeded") {
+    text = "GOTO 도착";
+  } else if (state.startsWith("failed")) {
+    text = "GOTO " + state;
+  }
+  if (goto_label_->text() != text) {
+    goto_label_->setText(text);
+  }
+}
+
+void MainWindow::createRviz()
+{
+#ifdef LUCO_WITH_RVIZ
+  auto config = QString::fromStdString(
+    node_->declare_parameter<std::string>("rviz_config", ""));
+  try {
+    if (config.isEmpty()) {
+      config = QString::fromStdString(
+        ament_index_cpp::get_package_share_directory("luco_monitor") + "/rviz/monitor.rviz");
+    }
+    rviz_view_ = new RvizView(config, ui->mainViewBox);
+  } catch (const std::exception & e) {
+    rviz_failed_ = true;
+    logEvent("ERROR", QString("RViz 화면을 만들지 못함 -> 2D 지도: %1").arg(e.what()));
+    QSignalBlocker block(map_combo_);
+    map_combo_->setCurrentIndex(0);
+    return;
+  }
+  rviz_view_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+  rviz_view_->setMinimumSize(ui->mapView->minimumSize());
+  ui->mainViewBoxLayout->addWidget(rviz_view_, 1);
+  // 실행 파라미터(NavDisplay 가 선언)가 .rviz 파일보다 우선
+  const auto param = [this](const char * name) {
+      return QString::fromStdString(node_->get_parameter(name).as_string());
+    };
+  rviz_view_->setFixedFrame(param("map_frame"));
+  rviz_view_->setFollowFrame(param("base_frame"));
+  rviz_view_->setDisplayTopic("Map", param("map_topic"));
+  rviz_view_->setDisplayTopic("Plan", param("plan_topic"));
+  rviz_view_->setDisplayTopic("LidarCloud", param("cloud_topic"));
+  rviz_view_->setDisplayTopic("LaneGrid", param("lane_grid_topic"));
+  rviz_view_->setDisplayTopic("LanePath", param("lane_path_topic"));
+  rviz_view_->setDisplayEnabled("LidarCloud", false);
+  rviz_cloud_on_ = false;
+  rviz_view_->setGoalTool(goto_button_->isChecked());
+  rviz_view_just_made_ = true;
+  logEvent("INFO", "RViz 화면 시작: " + config);
+#endif
 }
 
 // ============================================================
 // 화면 갱신 도우미
 // ============================================================
+
+void MainWindow::fitCameraBoxes()
+{
+  // 왼쪽 카메라 두 칸(위 헤드, 아래 손목): 영상 비율(camera_aspect, 기본 4:3)에 맞춰 칸 너비를 정함
+  // (높이는 창 크기로 정해짐). 나머지 너비는 가운데 큰 칸
+  const int frame = ui->lineViewBox->width() - ui->lineView->width();   // 테두리 + 여백
+  const int width = static_cast<int>(std::lround(ui->lineView->height() * camera_aspect_)) + frame;
+  if (std::abs(ui->lineViewBox->width() - width) > 1) {
+    ui->lineViewBox->setFixedWidth(width);
+    ui->armViewBox->setFixedWidth(width);
+  }
+}
 
 void MainWindow::setLamp(QLabel * label, const QString & state, const QString & text)
 {

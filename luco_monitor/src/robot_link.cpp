@@ -1,6 +1,7 @@
 #include "luco_monitor/robot_link.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace
 {
@@ -13,6 +14,16 @@ constexpr qint64 kAliveMs = 1000;
 
 const char * const kMissionTopic = "/mission/status";
 const char * const kLaneTopic = "/lane_drive/status";
+const char * const kGotoPrefix = "goto ";   // GOTO 중 미션 상태 앞에 붙음 (mission.py)
+
+// 진행 중인 상태인지 (대기 / 끝 / 실패가 아님). GOTO 상태는 'goto ' 를 뺀 뒤 봄
+bool runningState(QString s)
+{
+  if (s.startsWith(kGotoPrefix)) {
+    s.remove(0, static_cast<int>(std::strlen(kGotoPrefix)));
+  }
+  return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
+}
 
 bool fresh(const QElapsedTimer & t, qint64 ms) {return t.isValid() && t.elapsed() < ms;}
 }  // namespace
@@ -43,6 +54,9 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
 
   mission_cancel_ = node_->create_client<Trigger>("/mission/cancel");
   mission_start_ = node_->create_client<Trigger>("/mission/start");
+  goto_start_ = node_->create_client<Trigger>("/mission/goto/start");
+  goto_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
+    "/mission/goto", rclcpp::QoS(1).reliable());
   mission_sub_ = node_->create_subscription<std_msgs::msg::String>(
     kMissionTopic, rclcpp::QoS(1).reliable().transient_local(),
     [this](const std_msgs::msg::String & m) {
@@ -107,8 +121,45 @@ QString RobotLink::missionStatus() const
 
 bool RobotLink::missionActive() const
 {
+  return runningState(missionStatus());
+}
+
+QString RobotLink::gotoState() const
+{
   const QString s = missionStatus();
-  return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
+  return s.startsWith(kGotoPrefix) ? s.mid(static_cast<int>(std::strlen(kGotoPrefix))) : QString();
+}
+
+bool RobotLink::gotoActive() const
+{
+  return missionStatus().startsWith(kGotoPrefix) && missionActive();
+}
+
+void RobotLink::startGoto()
+{
+  if (!goto_start_->service_is_ready()) {
+    emit log("WARN", "GOTO: /mission/goto/start 없음 (로봇 bringup_luco / luco3dnav 2026-12-16 이후 버전인지 확인)");
+    return;
+  }
+  callStart(goto_start_, "GOTO");
+}
+
+void RobotLink::sendGoto(double x, double y, double yaw)
+{
+  if (goto_pub_->get_subscription_count() == 0) {
+    emit log("WARN", "GOTO: /mission/goto 를 받는 노드가 없음");
+    return;
+  }
+  geometry_msgs::msg::PoseStamped p;
+  p.header.frame_id = "map";
+  p.header.stamp = node_->now();
+  p.pose.position.x = x;
+  p.pose.position.y = y;
+  p.pose.orientation.z = std::sin(yaw / 2.0);
+  p.pose.orientation.w = std::cos(yaw / 2.0);
+  goto_pub_->publish(p);
+  emit log("INFO", QString("GOTO 목표: x %1  y %2  정면 %3°")
+    .arg(x, 0, 'f', 2).arg(y, 0, 'f', 2).arg(yaw * 180.0 / M_PI, 0, 'f', 0));
 }
 
 bool RobotLink::nav3dActive() const
@@ -116,7 +167,11 @@ bool RobotLink::nav3dActive() const
   if (navActive()) {
     return true;
   }
-  const QString s = missionStatus();
+  QString s = missionStatus();
+  if (s.startsWith(kGotoPrefix)) {
+    s = gotoState();
+    return s == "localizing" || s == "waiting_nav" || s == "ready" || s.startsWith("navigating");
+  }
   return s == "localizing" || s == "waiting_nav" || s.startsWith("navigating");
 }
 
@@ -127,8 +182,7 @@ QString RobotLink::laneStatus() const
 
 bool RobotLink::laneActive() const
 {
-  const QString s = laneStatus();
-  return !s.isEmpty() && s != "waiting_start" && !s.startsWith("succeeded") && !s.startsWith("failed");
+  return runningState(laneStatus());
 }
 
 QString RobotLink::guardState() const

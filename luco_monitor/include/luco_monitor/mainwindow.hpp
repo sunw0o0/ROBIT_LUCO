@@ -1,11 +1,14 @@
 #pragma once
 
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <QElapsedTimer>
+#include <QComboBox>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPushButton>
 #include <QSet>
 #include <QStringList>
 #include <QTableWidget>
@@ -18,6 +21,8 @@
 #include "luco_monitor/camera_feed.hpp"
 #include "luco_monitor/nav_display.hpp"
 #include "luco_monitor/robot_link.hpp"
+
+class RvizView;
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -54,7 +59,17 @@ private:
   void updateRobotStatus();               // 10 Hz: 지도, 영상, 상단 상태줄, 하트비트, 미션 글
   QString stepName(int row) const;        // 단계 목록 한 줄의 이름 (예: NAV_TO_ZONE)
   void showMissionStep(const QString & status);   // 실행 중인 단계를 굵게
-  void swapMapAndMain();                  // 지도 더블 클릭: CAM_MAIN과 자리 바꾸기
+  // 큰 칸(MAIN): VIEW 가 AUTO 면 미션에 맞춰 (3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 그 밖의 미션 = ARM).
+  // 지도는 2D(MapView) 또는 RViz (빌드에 rviz_common 이 있을 때, 오른쪽 2D / RVIZ 목록)
+  void applyMainView();                   // 10 Hz + 목록을 바꿀 때. 바뀐 게 있을 때만 화면을 바꿈
+  QString autoMainView() const;
+  void createRviz();
+  void fitCameraBoxes();                  // 오른쪽 카메라 칸을 영상 비율에 맞춤                      // 처음 RViz 지도를 보일 때 (Ogre 초기화가 무거움)
+  // ---- GOTO (지도에서 찍은 곳으로) ----
+  void onGotoToggled(bool on);
+  void onGoalPicked(double x, double y, double yaw);
+  void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
+  void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
 
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
@@ -69,11 +84,24 @@ private:
   std::unique_ptr<RobotLink> link_;
   std::unique_ptr<NavDisplay> nav_display_;
   std::vector<std::unique_ptr<CameraFeed>> cameras_;
-  // 큰 칸(CAM_MAIN)에 보일 영상: 0 = 차선 검출(LANE), 1 = 손목(ARM), 2 = 헤드(HEAD). 아래 두 칸은 항상 헤드 / 손목 원본
-  void setMainView(int index);
   std::vector<std::pair<QString, std::string>> main_sources_;   // (이름, 토픽)
   QTimer status_timer_;
-  bool map_large_ = false;
+  QComboBox * view_combo_ = nullptr;   // AUTO MAP LANE ARM HEAD
+  QComboBox * map_combo_ = nullptr;    // 2D RVIZ
+  QString main_shown_;                 // 지금 큰 칸에 보이는 것
+  bool main_auto_ = false;
+  bool want_rviz_ = false;
+  double camera_aspect_ = 4.0 / 3.0;   // 카메라 영상 가로 / 세로
+  RvizView * rviz_view_ = nullptr;   // 처음 RVIZ 를 고를 때 만듦 (Ogre 초기화가 무거움)
+  bool rviz_shown_ = false;
+  bool rviz_cloud_on_ = false;       // RViz 의 LidarCloud 를 켰는지
+  bool rviz_failed_ = false;
+  bool rviz_view_just_made_ = false;
+  QPushButton * goto_button_ = nullptr;
+  QLabel * goto_label_ = nullptr;
+  bool goto_seen_ = false;           // 버튼을 켠 뒤 로봇이 GOTO 상태를 낸 적 있음
+  QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
 
   QTimer uptime_timer_;

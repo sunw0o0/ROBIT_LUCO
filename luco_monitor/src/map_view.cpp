@@ -11,6 +11,7 @@ namespace
 {
 constexpr double kMinScale = 4.0;
 constexpr double kMaxScale = 400.0;
+constexpr double kPickMinDrag = 0.2;   // [m] 이보다 짧게 끌면 방향 없이 찍은 것으로 봄
 // Nav2 footprint (luco3dnav_navigation/params/nav2.yaml)를 정면(카메라 쪽) 기준으로: 앞 0.37, 뒤 -0.31, 옆 ±0.23 m
 const QRectF kFootprint(-0.31, -0.23, 0.68, 0.46);
 
@@ -195,6 +196,16 @@ void MapView::paintEvent(QPaintEvent *)
     p.restore();
   }
 
+  // GOTO 목표 찍는 중 (주황 화살표)
+  if (picking_) {
+    p.setPen(cosmetic(QColor(0xff, 0x80, 0x00), 3.0));
+    p.drawEllipse(pick_from_, 0.25, 0.25);
+    const QPointF d = pick_to_ - pick_from_;
+    if (std::hypot(d.x(), d.y()) > kPickMinDrag) {
+      p.drawLine(pick_from_, pick_to_);
+    }
+  }
+
   p.resetTransform();
 
   // 왼쪽 아래: 좌표
@@ -234,9 +245,23 @@ void MapView::wheelEvent(QWheelEvent * event)
   event->accept();
 }
 
+void MapView::setPickMode(bool enabled)
+{
+  pick_mode_ = enabled;
+  picking_ = false;
+  setCursor(enabled ? Qt::CrossCursor : Qt::ArrowCursor);
+  update();
+}
+
 void MapView::mousePressEvent(QMouseEvent * event)
 {
   drag_from_ = event->pos();
+  if (pick_mode_ && event->button() == Qt::LeftButton) {
+    picking_ = true;
+    pick_from_ = pick_to_ = worldToScreen().inverted().map(QPointF(event->pos()));
+    update();
+    return;
+  }
   if (event->button() == Qt::RightButton) {
     follow_ = true;
     update();
@@ -245,7 +270,13 @@ void MapView::mousePressEvent(QMouseEvent * event)
 
 void MapView::mouseMoveEvent(QMouseEvent * event)
 {
-  if (!(event->buttons() & Qt::LeftButton)) {
+  if (picking_) {
+    pick_to_ = worldToScreen().inverted().map(QPointF(event->pos()));
+    update();
+    return;
+  }
+  // 왼쪽 드래그: 지도 이동. 목표 찍기 모드에서는 가운데 버튼으로
+  if (!(event->buttons() & (pick_mode_ ? Qt::MiddleButton : Qt::LeftButton))) {
     return;
   }
   const QPointF d = QPointF(event->pos()) - drag_from_;
@@ -261,9 +292,24 @@ void MapView::mouseMoveEvent(QMouseEvent * event)
   update();
 }
 
+void MapView::mouseReleaseEvent(QMouseEvent * event)
+{
+  if (!picking_ || event->button() != Qt::LeftButton) {
+    return;
+  }
+  picking_ = false;
+  pick_to_ = worldToScreen().inverted().map(QPointF(event->pos()));
+  QPointF d = pick_to_ - pick_from_;
+  if (std::hypot(d.x(), d.y()) <= kPickMinDrag) {
+    d = pick_from_ - QPointF(robot_.x, robot_.y);   // 안 끌었음: 로봇에서 그 점을 보는 방향
+  }
+  update();
+  emit goalPicked(pick_from_.x(), pick_from_.y(), std::atan2(d.y(), d.x()));
+}
+
 void MapView::mouseDoubleClickEvent(QMouseEvent * event)
 {
-  if (event->button() == Qt::LeftButton) {
+  if (event->button() == Qt::LeftButton && !pick_mode_) {
     emit doubleClicked();
   }
 }
