@@ -59,6 +59,7 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
   mission_cancel_ = node_->create_client<Trigger>("/mission/cancel");
   mission_start_ = node_->create_client<Trigger>("/mission/start");
   goto_start_ = node_->create_client<Trigger>("/mission/goto/start");
+  gostart_start_ = node_->create_client<Trigger>("/mission/gostart/start");
   goto_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
     "/mission/goto", rclcpp::QoS(1).reliable());
   mission_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -198,6 +199,15 @@ void RobotLink::startGoto()
     return;
   }
   callStart(goto_start_, "GOTO");
+}
+
+void RobotLink::startGostart()
+{
+  if (!gostart_start_->service_is_ready()) {
+    emit log("WARN", "GOSTART: /mission/gostart/start 없음 (로봇 luco3dnav 가 GOSTART 추가 버전인지 확인)");
+    return;
+  }
+  callStart(gostart_start_, "GOSTART");
 }
 
 void RobotLink::sendGoto(double x, double y, double yaw)

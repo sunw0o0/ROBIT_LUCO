@@ -5,8 +5,6 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QDateTime>
-#include <QFile>
-#include <QRegularExpression>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QMessageBox>
@@ -157,8 +155,8 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     "QPushButton#gostartButton:checked { background: #1f6fd0; color: white; border-color: #1f6fd0; }");
   gostart_button_->setFocusPolicy(Qt::NoFocus);
   gostart_button_->setToolTip(
-    "시작점으로 이동 (GOTO 와 같은 방식).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 start_file\n"
-    "(config/start_pose.yaml) 의 좌표로 자동 이동. 도착하면 꺼짐. 끄거나 STOP: 취소");
+    "시작점으로 이동 (GOTO 와 같은 방식).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 로봇 mission 노드의\n"
+    "mission_goals.yaml 에 적힌 start 로 자동 이동. 도착하면 꺼짐. 끄거나 STOP: 취소");
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
   main_row->addWidget(gostart_button_);
@@ -190,7 +188,6 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
 
   connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
   connect(gostart_button_, &QPushButton::clicked, this, &MainWindow::onGoStartClicked);
-  node_->declare_parameter<std::string>("start_file", "");
   connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
   goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
@@ -797,7 +794,6 @@ void MainWindow::onGotoToggled(bool on)
   } else {
     setPickMode(false);
     goto_since_.invalidate();
-    gostart_pending_ = false;
     gostart_button_->setChecked(false);
     if (link_->gotoActive()) {
       logEvent("INFO", "GOTO 끔 -> 취소");
@@ -813,67 +809,26 @@ void MainWindow::onGoStartClicked()
     goto_button_->setChecked(false);
     return;
   }
-  QString why;
-  if (!loadStartPose(start_x_, start_y_, start_yaw_, why)) {
-    logEvent("WARN", "GOSTART: " + why);
+  if (goto_button_->isChecked() || (link_->missionActive() && !link_->gotoActive()) ||
+    link_->plannerActive())
+  {
+    logEvent("WARN", "GOSTART: GOTO / 미션 실행 중. 끝나거나 STOP 한 뒤에");
     gostart_button_->setChecked(false);
     return;
   }
-  logEvent("INFO", QString("GOSTART: 시작점 x %1  y %2 으로").arg(start_x_, 0, 'f', 2).arg(start_y_, 0, 'f', 2));
-  gostart_pending_ = true;
-  if (!goto_button_->isChecked()) {
-    goto_button_->setChecked(true);   // onGotoToggled: 미션 중이면 안 켜짐 -> 아래에서 같이 끔
-    if (!goto_button_->isChecked()) {
-      gostart_pending_ = false;
-      gostart_button_->setChecked(false);
-    }
+  if (view_combo_->currentText() != "AUTO" && view_combo_->currentText() != "MAP") {
+    view_combo_->setCurrentText("AUTO");
   }
-  updateGoto();   // 이미 GOTO 준비 상태면 바로 보냄
-}
-
-bool MainWindow::loadStartPose(double & x, double & y, double & yaw, QString & why) const
-{
-  QString path = QString::fromStdString(node_->get_parameter("start_file").as_string());
-  if (path.isEmpty()) {
-    // 설치된 패키지의 config/start_pose.yaml (AMENT_PREFIX_PATH 에서 찾음)
-    const auto prefixes = qEnvironmentVariable("AMENT_PREFIX_PATH").split(':', Qt::SkipEmptyParts);
-    for (const auto & prefix : prefixes) {
-      const QString candidate = prefix + "/share/luco_monitor/config/start_pose.yaml";
-      if (QFile::exists(candidate)) {
-        path = candidate;
-        break;
-      }
-    }
+  // 로봇 쪽은 GOTO 와 같음 -> GOTO 버튼도 켠 상태로 (상태 글, 끝나면 끄기, 지도에서 찍어 바꾸기를 같이 씀)
+  {
+    QSignalBlocker block(goto_button_);
+    goto_button_->setChecked(true);
   }
-  QFile file(path);
-  if (path.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    why = "시작점 파일을 못 엶 (" + (path.isEmpty() ? QString("config/start_pose.yaml 없음") : path) + ")";
-    return false;
-  }
-  // start: {x: .., y: .., yaw_deg: ..} 한 줄만 쓰므로 주석을 빼고 이름으로 숫자를 찾음
-  QString text;
-  for (QString line : QString::fromUtf8(file.readAll()).split('\n')) {
-    const int hash = line.indexOf('#');
-    text += (hash >= 0 ? line.left(hash) : line) + "\n";
-  }
-  const auto number = [&text](const char * key, double & out) {
-      const QRegularExpression re(QString("\\b%1\\s*:\\s*([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)")
-        .arg(key));
-      const auto m = re.match(text);
-      if (!m.hasMatch()) {
-        return false;
-      }
-      out = m.captured(1).toDouble();
-      return true;
-    };
-  double yaw_deg = 0.0;
-  if (!number("x", x) || !number("y", y) || !number("yaw_deg", yaw_deg)) {
-    why = "시작점 좌표 미설정 (" + path + " 의 x, y, yaw_deg)";
-    return false;
-  }
-  // 파일의 yaw_deg 는 mission_goals.yaml 처럼 라이다 쪽 -> GOTO 는 정면(카메라 쪽) 방향이라 +180
-  yaw = (yaw_deg + 180.0) * M_PI / 180.0;
-  return true;
+  goto_seen_ = false;
+  goto_since_.start();
+  link_->startGostart();   // 시작점이 비었으면 로봇이 거부 -> 10초 뒤 "시작하지 않음" 으로 버튼이 꺼짐
+  setPickMode(true);
+  updateGoto();
 }
 
 void MainWindow::setPickMode(bool on)
@@ -925,13 +880,7 @@ void MainWindow::updateGoto()
     goto_button_->setChecked(false);
     setPickMode(false);
     goto_since_.invalidate();
-    gostart_pending_ = false;
     gostart_button_->setChecked(false);
-  }
-  // GOSTART: 준비되면 시작점을 한 번 보냄 (그 뒤 지도에서 다시 찍으면 그쪽으로 바뀜)
-  if (gostart_pending_ && goto_button_->isChecked() && state == "ready" && !link_->stopping()) {
-    gostart_pending_ = false;
-    link_->sendGoto(start_x_, start_y_, start_yaw_);
   }
 
   QString text;
@@ -941,7 +890,7 @@ void MainWindow::updateGoto()
     } else if (state == "waiting_nav") {
       text = "Nav2 준비 중...";
     } else if (state == "ready") {
-      text = gostart_pending_ ? "시작점 보내는 중..." : "지도를 눌러 끌기: 위치 + 정면 방향";
+      text = "지도를 눌러 끌기: 위치 + 정면 방향";
     } else if (state.startsWith("navigating")) {
       text = "이동 중 " + state.mid(10).trimmed() + " (다시 찍으면 바꿈)";
     } else {

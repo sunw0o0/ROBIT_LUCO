@@ -38,6 +38,9 @@ public:
   // GOTO (지도에서 찍은 곳으로, 미션 목록과 별개): /mission/goto/start 로 위치추정 + Nav2 를 켜고,
   // 준비되면(gotoState() == "ready") sendGoto 로 목표. 도착하면 로봇이 스택을 끔. 취소는 stopAll
   void startGoto();
+  // GOSTART: GOTO 와 같은데 목표 = 로봇 mission 노드의 goals_file 에 적힌 시작점 (/mission/gostart/start).
+  // 상태는 GOTO 와 같음 (gotoState). 시작점이 비었으면 로봇이 거부 (로그에 이유)
+  void startGostart();
   // map 좌표, yaw = 도착했을 때 정면(카메라 쪽) 방향
   void sendGoto(double x, double y, double yaw);
   bool gotoActive() const;           // GOTO 켜는 중 ~ 이동 중
@@ -96,7 +99,7 @@ private:
 
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
-  rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_;
+  rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_, gostart_start_;
   rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_state_sub_, planner_detail_sub_;
   QString planner_state_, planner_detail_;

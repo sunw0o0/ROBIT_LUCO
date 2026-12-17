@@ -32,7 +32,6 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `main_view` | `auto` | 처음 큰 칸에 보일 것: `auto`(미션에 맞춰), `map`, `robot`, `lane`, `arm`, `head` (실행 중에는 큰 칸 위 `VIEW` 목록으로) |
 | `map_view` | `rviz` | 지도를 `rviz`(RViz 화면 그대로) / `2d`(직접 그린 지도)로. 실행 중에는 `VIEW` 옆 목록으로 |
 | `rviz_config` | `""` | RViz 지도 설정 파일. 빈 값이면 패키지의 `rviz/monitor.rviz` |
-| `start_file` | `""` | GOSTART 시작점 파일. 빈 값이면 패키지의 `config/start_pose.yaml` |
 | `camera_aspect` | `1.333` | 왼쪽 카메라 칸 비율 (가로 / 세로, 640x480 = 4:3) |
 | `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
 | `odom_frame` | `odom` | 차선 지도 좌표 |
@@ -151,15 +150,13 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
 
 ## GOSTART (시작점으로)
 
-`GOTO` 옆 버튼. GOTO 와 같은 방식(`/mission/goto/start` → 준비되면 `/mission/goto`)인데 목표를 찍는 대신
-`config/start_pose.yaml` 의 시작점을 자동으로 보냄. 도착하면 꺼짐, 다시 누르거나 `STOP`: 취소.
+`GOTO` 옆 버튼. 로봇 mission 노드의 `/mission/gostart/start` 를 부름 → GOTO 와 같이 위치추정 + Nav2 를 켜고,
+준비되면 **로봇 쪽 `luco3dnav_navigation/params/mission_goals.yaml` 의 `start: {x, y, yaw_deg}`** 로 바로 이동.
+상태 / 취소 / 도착하면 꺼짐은 GOTO 와 같음 (GOTO 버튼도 같이 켜짐). 이동 중 지도에서 찍으면 그쪽으로 바뀜.
 
-- 좌표는 mission 노드의 `mission_goals.yaml` 과 같은 형식: `start: {x: .., y: .., yaw_deg: ..}` (map 좌표,
-  `yaw_deg` = 라이다 쪽 방향). 로봇을 시작점에 두고 `ros2 run tf2_ros tf2_echo map base_footprint` 로 잼
-- 값이 `null` 이면 `GOSTART: 시작점 좌표 미설정` 경고만 내고 안 움직임
-- 누를 때마다 파일을 다시 읽음: 설치본(`install/luco_monitor/share/luco_monitor/config/start_pose.yaml`)을 고치면
-  재시작 없이 반영, 소스를 고쳤으면 다시 빌드
-- 이동 중에 지도에서 찍으면 GOTO 처럼 그쪽으로 바뀜
+- 시작점 좌표는 GUI 가 아니라 Luco3DNav 레포에서 관리 (`goals` 와 같은 좌표 / `yaw_deg` 기준).
+  `start` 가 `null` 이면 로봇이 거부하고 로그에 `GOSTART: 시작점 좌표 미설정` 이 뜸
+- 로봇의 `luco3dnav` 가 GOSTART 추가 버전이어야 함 (`mission.py` 의 `/mission/gostart/start`)
 
 ## 미션 (Task Planner)
 
