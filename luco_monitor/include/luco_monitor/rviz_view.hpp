@@ -21,6 +21,7 @@ class RosNodeAbstraction;
 // 지도 칸에 넣는 진짜 RViz 화면 (rviz_common 의 RenderPanel). 표시 항목은 .rviz 파일의 "Visualization Manager" 부분을 읽음.
 //  RViz 는 자기 ROS 노드(luco_monitor_rviz)를 따로 만들어 토픽을 받음 -> main 의 spin_some 과 무관
 //  마우스: 왼쪽 드래그 회전, 가운데(Shift+왼쪽) 드래그 이동, 휠 확대·축소 (RViz Orbit 시점). 더블 클릭: doubleClicked
+//  GOTO(목표 찍기) 중: 왼쪽 = 목표, 오른쪽 드래그 회전, Shift+오른쪽 / 가운데 드래그 이동, 휠 확대·축소
 class RvizView : public QWidget, public rviz_common::WindowManagerInterface
 {
   Q_OBJECT
@@ -55,9 +56,14 @@ protected:
 
 private:
   rviz_common::Display * findDisplay(const QString & name) const;
+  bool goalToolActive() const;
+  // GOTO 중 오른쪽 / 가운데 / 휠 입력을 시점(뷰 컨트롤러)으로 보냄 (RViz 2D Goal 도구는 왼쪽 말고는 버림)
+  bool forwardToView(QEvent * event);
 
   std::shared_ptr<rviz_common::ros_integration::RosNodeAbstraction> ros_node_;
   rviz_common::RenderPanel * panel_ = nullptr;
   rviz_common::VisualizationManager * manager_ = nullptr;
   QString follow_frame_;
+  int last_x_ = 0;   // 렌더 창에서 마지막 마우스 위치 (시점 드래그 계산용)
+  int last_y_ = 0;
 };

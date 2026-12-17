@@ -73,11 +73,17 @@ private:
   void onGoalPicked(double x, double y, double yaw);
   void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
   void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
+  // ---- GOSTART (시작점으로): 로봇 mission 노드가 goals_file 의 시작점으로 GOTO (/mission/gostart/start) ----
+  void onGoStartClicked();
   // ---- 카메라 장착 보정 (CAM CALIB) ----
   void onCalibClicked(const QString & mode);   // camera / mount / quick (RobotLink::startCalib)
   void updateCalib();                     // 10 Hz: 상태 글, 재는 중에는 버튼 끄기
   // ---- 상자 위치추정 (box_pose_node active) ----
-  void updateBoxMode();                   // 10 Hz: 헤드 칸을 검출 디버그 영상으로
+  // 10 Hz: 헤드 칸 = 차선 주행 중 LANE (차선 검출 영상) / 상자 위치추정 중 BOX DEBUG / 그 밖엔 원본
+  void updateHeadView();
+  // 10 Hz: 차선 주행(S2, 2D)이 시작되면 지도를 2D 로 (차선 지도가 겹쳐 보임), 끝나면 전에 쓰던 지도로 원복
+  void updateLaneMode();
+  bool laneMode() const;                  // Task Planner 단계 LANE_DRIVE 또는 lane_drive 진행 중
 
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
@@ -109,12 +115,16 @@ private:
   QLabel * goto_label_ = nullptr;
   bool goto_seen_ = false;           // 버튼을 켠 뒤 로봇이 GOTO 상태를 낸 적 있음
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
+  QPushButton * gostart_button_ = nullptr;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
   QString calib_shown_;      // 상태 글에 보인 /camera_calib/status
   QElapsedTimer calib_since_;   // 버튼을 누른 뒤 (로봇이 running 을 낼 때까지 버튼을 끔)
   std::string head_topic_, box_debug_topic_;
   bool rviz_box_on_ = false;   // RViz 의 BoxCloud / BoxMarkers 를 켰는지
+  std::string lane_topic_;     // 차선 검출 영상 (lane_debug_topic)
+  bool lane_mode_ = false;     // 차선 주행 화면 (updateLaneMode)
+  int map_before_lane_ = -1;   // 차선 주행 전 지도 목록 (2D / RVIZ). 끝나면 이것으로 원복
   bool fitting_ = false;       // fitCameraBoxes 안 (너비를 바꾸면 다시 Resize 가 와서 무한 재귀)
   int fit_prev_ = -1;          // 바로 전 너비: A -> B -> A 로 오가면 멈춤 (레이아웃 진동)
 

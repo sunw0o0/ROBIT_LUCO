@@ -125,6 +125,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   box_debug_topic_ = node_->declare_parameter<std::string>(
     "box_debug_topic", "/box_pose_node/debug/compressed");
   head_topic_ = head_topic;
+  lane_topic_ = lane_topic;
   // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
   main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
     {"BOX", box_debug_topic_}};
@@ -147,8 +148,18 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   goto_button_->setToolTip(
     "지도에서 찍은 곳으로 이동 (미션과 별개).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 지도를 눌러 끌기"
     "(누른 곳 = 위치, 끈 쪽 = 도착 때 정면).\n도착하면 다 끄고 버튼도 꺼짐. 끄거나 STOP: 취소");
+  gostart_button_ = new QPushButton("GOSTART", ui->mainViewBox);
+  gostart_button_->setObjectName("gostartButton");
+  gostart_button_->setCheckable(true);
+  gostart_button_->setStyleSheet(
+    "QPushButton#gostartButton:checked { background: #1f6fd0; color: white; border-color: #1f6fd0; }");
+  gostart_button_->setFocusPolicy(Qt::NoFocus);
+  gostart_button_->setToolTip(
+    "시작점으로 이동 (GOTO 와 같은 방식).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 로봇 mission 노드의\n"
+    "mission_goals.yaml 에 적힌 start 로 자동 이동. 도착하면 꺼짐. 끄거나 STOP: 취소");
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
+  main_row->addWidget(gostart_button_);
   main_row->addWidget(goto_label_, 1);
   main_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
   view_combo_ = new QComboBox(ui->mainViewBox);
@@ -176,6 +187,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setCurrentIndex(std::max(0, view_combo_->findText(main_view)));
 
   connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
+  connect(gostart_button_, &QPushButton::clicked, this, &MainWindow::onGoStartClicked);
   connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
   goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
@@ -451,6 +463,7 @@ void MainWindow::updateRobotStatus()
   }
 #endif
   nav_display_->update(nav, lane);
+  updateLaneMode();
   applyMainView();
   for (auto & camera : cameras_) {
     camera->update();
@@ -488,7 +501,7 @@ void MainWindow::updateRobotStatus()
 
   updateGoto();
   updateCalib();
-  updateBoxMode();
+  updateHeadView();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
   //   (LANE_DRIVE 중이면 차선 상태, NAV_3D 중이면 3D 미션 상태도 같이)
   const QString mission = link_->missionStatus();
@@ -662,17 +675,12 @@ void MainWindow::showMissionStep(const QString & state)
 
 QString MainWindow::autoMainView() const
 {
-  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 = LANE, 3D = 지도.
+  // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 / 3D = 지도.
+  // 차선 주행 중엔 지도가 2D 로 바뀌고(차선 지도 겹침, updateLaneMode) 차선 검출 영상은 헤드 칸에.
   // 팔 단계는 아래: 상자 위치추정 중이면 BOX, 아니면 ROBOT
   const QString stage = link_->plannerState();
-  if (stage == "LANE_DRIVE") {
-    return "LANE";
-  }
-  if (stage == "NAV_3D") {
+  if (laneMode() || stage == "NAV_3D") {
     return "MAP";
-  }
-  if (link_->laneActive()) {
-    return "LANE";
   }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
@@ -786,11 +794,40 @@ void MainWindow::onGotoToggled(bool on)
   } else {
     setPickMode(false);
     goto_since_.invalidate();
+    gostart_button_->setChecked(false);
     if (link_->gotoActive()) {
       logEvent("INFO", "GOTO 끔 -> 취소");
       link_->stopAll();
     }
   }
+  updateGoto();
+}
+
+void MainWindow::onGoStartClicked()
+{
+  if (!gostart_button_->isChecked()) {   // 다시 누름 = 취소 (GOTO 끄기와 같음)
+    goto_button_->setChecked(false);
+    return;
+  }
+  if (goto_button_->isChecked() || (link_->missionActive() && !link_->gotoActive()) ||
+    link_->plannerActive())
+  {
+    logEvent("WARN", "GOSTART: GOTO / 미션 실행 중. 끝나거나 STOP 한 뒤에");
+    gostart_button_->setChecked(false);
+    return;
+  }
+  if (view_combo_->currentText() != "AUTO" && view_combo_->currentText() != "MAP") {
+    view_combo_->setCurrentText("AUTO");
+  }
+  // 로봇 쪽은 GOTO 와 같음 -> GOTO 버튼도 켠 상태로 (상태 글, 끝나면 끄기, 지도에서 찍어 바꾸기를 같이 씀)
+  {
+    QSignalBlocker block(goto_button_);
+    goto_button_->setChecked(true);
+  }
+  goto_seen_ = false;
+  goto_since_.start();
+  link_->startGostart();   // 시작점이 비었으면 로봇이 거부 -> 10초 뒤 "시작하지 않음" 으로 버튼이 꺼짐
+  setPickMode(true);
   updateGoto();
 }
 
@@ -843,6 +880,7 @@ void MainWindow::updateGoto()
     goto_button_->setChecked(false);
     setPickMode(false);
     goto_since_.invalidate();
+    gostart_button_->setChecked(false);
   }
 
   QString text;
@@ -912,6 +950,13 @@ void MainWindow::createRviz()
   rviz_view_->setGoalTool(goto_button_->isChecked());
   rviz_view_just_made_ = true;
   logEvent("INFO", "RViz 화면 시작: " + config);
+  // 로봇 모델 메시는 package://luco_description/... -> 이 PC 에 그 패키지가 없으면 좌표축만 보임
+  try {
+    ament_index_cpp::get_package_share_directory("luco_description");
+  } catch (const std::exception &) {
+    logEvent("WARN", "luco_description 패키지가 없어 로봇 메시를 못 그림 (좌표축만). "
+      "Luco3DNav_ws/install/setup.bash 를 먼저 source");
+  }
 #endif
 }
 
@@ -996,11 +1041,45 @@ void MainWindow::updateCalib()
 // 상자 위치추정: box_pose_node 가 active 면 헤드 칸 = 검출 디버그 영상, AUTO 큰 칸 = BOX (RViz)
 // ============================================================
 
-void MainWindow::updateBoxMode()
+bool MainWindow::laneMode() const
 {
+  return link_->plannerState() == "LANE_DRIVE" || link_->laneActive();
+}
+
+void MainWindow::updateHeadView()
+{
+  // 차선 주행 중: 차선 검출 영상 (초록 = 흰 선, 빨강 = 노란 선). 큰 칸은 2D 지도
+  if (lane_mode_ && !lane_topic_.empty()) {
+    cameras_[1]->setName("CAM_HEAD · LANE");
+    cameras_[1]->setTopic(lane_topic_);
+    return;
+  }
   const bool box = link_->boxActive() && !box_debug_topic_.empty();
   cameras_[1]->setName(box ? "CAM_HEAD · BOX DEBUG" : "CAM_HEAD");
   cameras_[1]->setTopic(box ? box_debug_topic_ : head_topic_);
+}
+
+void MainWindow::updateLaneMode()
+{
+  const bool lane = laneMode();
+  if (lane == lane_mode_) {
+    return;
+  }
+  lane_mode_ = lane;
+  logEvent("INFO", lane ? "차선 주행: 큰 칸 = 2D 지도, CAM_HEAD = 차선 검출 영상" :
+    "차선 주행 끝: 화면 원복");
+#ifdef LUCO_WITH_RVIZ
+  if (map_combo_ == nullptr) {
+    return;
+  }
+  if (lane) {
+    map_before_lane_ = map_combo_->currentIndex();
+    map_combo_->setCurrentIndex(0);   // 2D (applyMainView 가 바로 반영)
+  } else if (map_before_lane_ >= 0) {
+    map_combo_->setCurrentIndex(map_before_lane_);
+    map_before_lane_ = -1;
+  }
+#endif
 }
 
 // ============================================================
