@@ -73,6 +73,10 @@ private:
   void onGoalPicked(double x, double y, double yaw);
   void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
   void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
+  // ---- GOSTART (시작점으로): GOTO 를 켜고 준비(goto ready)되면 start_file 의 좌표를 목표로 보냄 ----
+  void onGoStartClicked();
+  // start_file (기본: 패키지 config/start_pose.yaml) 을 읽음. 없거나 null 이면 false + 이유
+  bool loadStartPose(double & x, double & y, double & yaw, QString & why) const;
   // ---- 카메라 장착 보정 (CAM CALIB) ----
   void onCalibClicked(const QString & mode);   // camera / mount / quick (RobotLink::startCalib)
   void updateCalib();                     // 10 Hz: 상태 글, 재는 중에는 버튼 끄기
@@ -113,6 +117,9 @@ private:
   QLabel * goto_label_ = nullptr;
   bool goto_seen_ = false;           // 버튼을 켠 뒤 로봇이 GOTO 상태를 낸 적 있음
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
+  QPushButton * gostart_button_ = nullptr;
+  bool gostart_pending_ = false;     // GOTO 가 준비되면 시작점을 보낼 차례
+  double start_x_ = 0.0, start_y_ = 0.0, start_yaw_ = 0.0;   // 보낼 시작점 (정면 = 카메라 쪽 yaw)
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
   QString calib_shown_;      // 상태 글에 보인 /camera_calib/status

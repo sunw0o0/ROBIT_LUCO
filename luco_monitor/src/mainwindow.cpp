@@ -5,6 +5,8 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QDateTime>
+#include <QFile>
+#include <QRegularExpression>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QMessageBox>
@@ -148,8 +150,18 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   goto_button_->setToolTip(
     "지도에서 찍은 곳으로 이동 (미션과 별개).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 지도를 눌러 끌기"
     "(누른 곳 = 위치, 끈 쪽 = 도착 때 정면).\n도착하면 다 끄고 버튼도 꺼짐. 끄거나 STOP: 취소");
+  gostart_button_ = new QPushButton("GOSTART", ui->mainViewBox);
+  gostart_button_->setObjectName("gostartButton");
+  gostart_button_->setCheckable(true);
+  gostart_button_->setStyleSheet(
+    "QPushButton#gostartButton:checked { background: #1f6fd0; color: white; border-color: #1f6fd0; }");
+  gostart_button_->setFocusPolicy(Qt::NoFocus);
+  gostart_button_->setToolTip(
+    "시작점으로 이동 (GOTO 와 같은 방식).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 start_file\n"
+    "(config/start_pose.yaml) 의 좌표로 자동 이동. 도착하면 꺼짐. 끄거나 STOP: 취소");
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
+  main_row->addWidget(gostart_button_);
   main_row->addWidget(goto_label_, 1);
   main_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
   view_combo_ = new QComboBox(ui->mainViewBox);
@@ -177,6 +189,8 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setCurrentIndex(std::max(0, view_combo_->findText(main_view)));
 
   connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
+  connect(gostart_button_, &QPushButton::clicked, this, &MainWindow::onGoStartClicked);
+  node_->declare_parameter<std::string>("start_file", "");
   connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
   goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
@@ -783,12 +797,83 @@ void MainWindow::onGotoToggled(bool on)
   } else {
     setPickMode(false);
     goto_since_.invalidate();
+    gostart_pending_ = false;
+    gostart_button_->setChecked(false);
     if (link_->gotoActive()) {
       logEvent("INFO", "GOTO 끔 -> 취소");
       link_->stopAll();
     }
   }
   updateGoto();
+}
+
+void MainWindow::onGoStartClicked()
+{
+  if (!gostart_button_->isChecked()) {   // 다시 누름 = 취소 (GOTO 끄기와 같음)
+    goto_button_->setChecked(false);
+    return;
+  }
+  QString why;
+  if (!loadStartPose(start_x_, start_y_, start_yaw_, why)) {
+    logEvent("WARN", "GOSTART: " + why);
+    gostart_button_->setChecked(false);
+    return;
+  }
+  logEvent("INFO", QString("GOSTART: 시작점 x %1  y %2 으로").arg(start_x_, 0, 'f', 2).arg(start_y_, 0, 'f', 2));
+  gostart_pending_ = true;
+  if (!goto_button_->isChecked()) {
+    goto_button_->setChecked(true);   // onGotoToggled: 미션 중이면 안 켜짐 -> 아래에서 같이 끔
+    if (!goto_button_->isChecked()) {
+      gostart_pending_ = false;
+      gostart_button_->setChecked(false);
+    }
+  }
+  updateGoto();   // 이미 GOTO 준비 상태면 바로 보냄
+}
+
+bool MainWindow::loadStartPose(double & x, double & y, double & yaw, QString & why) const
+{
+  QString path = QString::fromStdString(node_->get_parameter("start_file").as_string());
+  if (path.isEmpty()) {
+    // 설치된 패키지의 config/start_pose.yaml (AMENT_PREFIX_PATH 에서 찾음)
+    const auto prefixes = qEnvironmentVariable("AMENT_PREFIX_PATH").split(':', Qt::SkipEmptyParts);
+    for (const auto & prefix : prefixes) {
+      const QString candidate = prefix + "/share/luco_monitor/config/start_pose.yaml";
+      if (QFile::exists(candidate)) {
+        path = candidate;
+        break;
+      }
+    }
+  }
+  QFile file(path);
+  if (path.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    why = "시작점 파일을 못 엶 (" + (path.isEmpty() ? QString("config/start_pose.yaml 없음") : path) + ")";
+    return false;
+  }
+  // start: {x: .., y: .., yaw_deg: ..} 한 줄만 쓰므로 주석을 빼고 이름으로 숫자를 찾음
+  QString text;
+  for (QString line : QString::fromUtf8(file.readAll()).split('\n')) {
+    const int hash = line.indexOf('#');
+    text += (hash >= 0 ? line.left(hash) : line) + "\n";
+  }
+  const auto number = [&text](const char * key, double & out) {
+      const QRegularExpression re(QString("\\b%1\\s*:\\s*([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)")
+        .arg(key));
+      const auto m = re.match(text);
+      if (!m.hasMatch()) {
+        return false;
+      }
+      out = m.captured(1).toDouble();
+      return true;
+    };
+  double yaw_deg = 0.0;
+  if (!number("x", x) || !number("y", y) || !number("yaw_deg", yaw_deg)) {
+    why = "시작점 좌표 미설정 (" + path + " 의 x, y, yaw_deg)";
+    return false;
+  }
+  // 파일의 yaw_deg 는 mission_goals.yaml 처럼 라이다 쪽 -> GOTO 는 정면(카메라 쪽) 방향이라 +180
+  yaw = (yaw_deg + 180.0) * M_PI / 180.0;
+  return true;
 }
 
 void MainWindow::setPickMode(bool on)
@@ -840,6 +925,13 @@ void MainWindow::updateGoto()
     goto_button_->setChecked(false);
     setPickMode(false);
     goto_since_.invalidate();
+    gostart_pending_ = false;
+    gostart_button_->setChecked(false);
+  }
+  // GOSTART: 준비되면 시작점을 한 번 보냄 (그 뒤 지도에서 다시 찍으면 그쪽으로 바뀜)
+  if (gostart_pending_ && goto_button_->isChecked() && state == "ready" && !link_->stopping()) {
+    gostart_pending_ = false;
+    link_->sendGoto(start_x_, start_y_, start_yaw_);
   }
 
   QString text;
@@ -849,7 +941,7 @@ void MainWindow::updateGoto()
     } else if (state == "waiting_nav") {
       text = "Nav2 준비 중...";
     } else if (state == "ready") {
-      text = "지도를 눌러 끌기: 위치 + 정면 방향";
+      text = gostart_pending_ ? "시작점 보내는 중..." : "지도를 눌러 끌기: 위치 + 정면 방향";
     } else if (state.startsWith("navigating")) {
       text = "이동 중 " + state.mid(10).trimmed() + " (다시 찍으면 바꿈)";
     } else {
@@ -909,6 +1001,13 @@ void MainWindow::createRviz()
   rviz_view_->setGoalTool(goto_button_->isChecked());
   rviz_view_just_made_ = true;
   logEvent("INFO", "RViz 화면 시작: " + config);
+  // 로봇 모델 메시는 package://luco_description/... -> 이 PC 에 그 패키지가 없으면 좌표축만 보임
+  try {
+    ament_index_cpp::get_package_share_directory("luco_description");
+  } catch (const std::exception &) {
+    logEvent("WARN", "luco_description 패키지가 없어 로봇 메시를 못 그림 (좌표축만). "
+      "Luco3DNav_ws/install/setup.bash 를 먼저 source");
+  }
 #endif
 }
 
