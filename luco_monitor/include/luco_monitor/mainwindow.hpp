@@ -72,6 +72,7 @@ private:
   void onGotoToggled(bool on);
   void onGoalPicked(double x, double y, double yaw);
   void updateGoto();                      // 10 Hz: 상태 글, 끝나면 버튼 끄기
+  void syncNavConfig();                   // CTRL / PLAN 목록을 로봇 값으로 (미션 노드가 없으면 끔)
   void setPickMode(bool on);              // 2D 지도 / RViz 에서 목표 찍기 켜기
   // ---- GOSTART (시작점으로): 로봇 mission 노드가 goals_file 의 시작점으로 GOTO (/mission/gostart/start) ----
   void onGoStartClicked();
@@ -116,6 +117,8 @@ private:
   bool goto_seen_ = false;           // 버튼을 켠 뒤 로봇이 GOTO 상태를 낸 적 있음
   QElapsedTimer goto_since_;         // 버튼을 켠 뒤 지난 시간
   QPushButton * gostart_button_ = nullptr;
+  QComboBox * ctrl_combo_ = nullptr;   // 3D 주행 컨트롤러: RPP MPPI (/mission/controller)
+  QComboBox * plan_combo_ = nullptr;   // 전역 플래너: SMAC2D LATTICE (/mission/planner)
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
   QString calib_shown_;      // 상태 글에 보인 /camera_calib/status

@@ -162,6 +162,20 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
   `start` 가 `null` 이면 로봇이 거부하고 로그에 `GOSTART: 시작점 좌표 미설정` 이 뜸
 - 로봇의 `luco3dnav` 가 GOSTART 추가 버전이어야 함 (`mission.py` 의 `/mission/gostart/start`)
 
+## CTRL / PLAN (3D 주행 컨트롤러 / 플래너 고르기)
+
+GOSTART 옆 목록 두 개. 로봇 mission 노드가 **다음에 Nav2 를 띄울 때** 적용 (3D 미션, GOTO, GOSTART 모두).
+주행 중에 바꾸면 다음 출발부터. 목록은 로봇의 현재 값(`/mission/nav_config`)을 보여주고, 미션 노드가 없으면 꺼짐.
+
+| 목록 | 토픽 (std_msgs/String) | 고를 것 |
+|---|---|---|
+| `CTRL` | `/mission/controller` | `RPP` (기본, 20 Hz) / `MPPI` (10 Hz, CPU 많이 씀) |
+| `PLAN` | `/mission/planner` | `SMAC2D` (기본) / `LATTICE` (방향까지 탐색, 좁은 곳에서 실패할 수 있음) |
+
+- 이름은 로봇 `luco3dnav_navigation/params/controllers/`, `params/planners/` 의 파일 이름. 없는 이름은 로봇이 거부
+- 목표 0.8 m 안에서는 컨트롤러와 상관없이 Graceful 로 접근 (luco3dnav README "도착 접근")
+- 로봇의 `luco3dnav` 가 컨트롤러 선택 추가 버전이어야 함. 아니면 로그에 `/mission/controller 를 받는 노드가 없음`
+
 ## 미션 (Task Planner)
 
 로봇의 `luco_taskplanner`(`planner` 또는 `planner_bt`, 둘 중 하나만)와 연결. 단계 이름과 순서는 planner 의 `STAGES`:

@@ -12,6 +12,7 @@
 #include <QStyle>
 
 #include <cmath>
+#include <tuple>
 
 #ifdef LUCO_WITH_RVIZ
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -163,6 +164,41 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
   main_row->addWidget(gostart_button_);
+  // 3D 주행 컨트롤러 / 전역 플래너 (luco3dnav params/controllers/, params/planners/ 파일 이름).
+  // 로봇 mission 노드가 다음에 Nav2 를 띄울 때 적용 (3D 미션, GOTO, GOSTART 모두). 주행 중이면 다음 출발부터
+  ctrl_combo_ = new QComboBox(ui->mainViewBox);
+  ctrl_combo_->setObjectName("ctrlCombo");
+  ctrl_combo_->addItem("RPP", "rpp");
+  ctrl_combo_->addItem("MPPI", "mppi");
+  ctrl_combo_->setToolTip(
+    "3D 주행 로컬 컨트롤러 (/mission/controller)\n"
+    "RPP: Regulated Pure Pursuit, 20 Hz. 가볍고 경로를 그대로 따라감 (기본)\n"
+    "MPPI: 샘플링 최적화, 10 Hz. 장애물 피해 부드럽게, CPU 많이 씀\n"
+    "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터). 목표 0.8 m 안은 둘 다 Graceful 로 접근");
+  plan_combo_ = new QComboBox(ui->mainViewBox);
+  plan_combo_->setObjectName("planCombo");
+  plan_combo_->addItem("SMAC2D", "smac2d");
+  plan_combo_->addItem("LATTICE", "lattice");
+  plan_combo_->setToolTip(
+    "3D 주행 전역 플래너 (/mission/planner)\n"
+    "SMAC2D: 격자 A*, 빠르고 안정적 (기본)\n"
+    "LATTICE: 로봇 방향까지 탐색, 곡선이 매끄러움. 좁은 곳에서 경로 실패할 수 있음\n"
+    "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터)");
+  for (auto [label, combo, kind] : {std::tuple{"CTRL", ctrl_combo_, "controller"},
+      std::tuple{"PLAN", plan_combo_, "planner"}})
+  {
+    combo->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+    main_row->addWidget(new QLabel(label, ui->mainViewBox));
+    main_row->addWidget(combo);
+    const QString k = kind;
+    connect(combo, qOverload<int>(&QComboBox::activated), this, [this, combo, k](int) {
+        const QString name = combo->currentData().toString();
+        if (name != link_->navConfig(k)) {
+          link_->setNavConfig(k, name);
+        }
+      });
+  }
+  connect(link_.get(), &RobotLink::navConfigChanged, this, &MainWindow::syncNavConfig);
   main_row->addWidget(goto_label_, 1);
   main_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
   view_combo_ = new QComboBox(ui->mainViewBox);
@@ -504,6 +540,7 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   updateGoto();
+  syncNavConfig();
   updateCalib();
   updateHeadView();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
@@ -867,6 +904,22 @@ void MainWindow::onGoalPicked(double x, double y, double yaw)
     return;
   }
   link_->sendGoto(x, y, yaw);
+}
+
+void MainWindow::syncNavConfig()
+{
+  if (ctrl_combo_ == nullptr) {
+    return;
+  }
+  for (auto [combo, kind] : {std::pair{ctrl_combo_, "controller"}, std::pair{plan_combo_, "planner"}}) {
+    const QString v = link_->navConfig(kind);
+    combo->setEnabled(!v.isEmpty());   // 미션 노드가 없으면 보낼 곳이 없음
+    const int i = combo->findData(v);
+    if (i >= 0 && i != combo->currentIndex()) {
+      QSignalBlocker block(combo);
+      combo->setCurrentIndex(i);
+    }
+  }
 }
 
 void MainWindow::updateGoto()
