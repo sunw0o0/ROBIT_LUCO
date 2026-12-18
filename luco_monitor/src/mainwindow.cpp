@@ -205,7 +205,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setObjectName("mainViewCombo");
   view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
   view_combo_->setToolTip(
-    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = 2D 지도, 상자 파지(S1) = ARM, 상자 위치추정 = BOX,\n"
+    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = 2D 지도, 상자 파지(S1) = ARM (위치추정 중엔 BOX), 상자 위치추정 = BOX,\n"
     "      탐지 미션(victim_box_node active) = VISION, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
     "VISION: 원형 표적 / 회전 원판 / QR / 하즈맷 판정 화면 (결과 글은 아래 로그 칸에도)\n"
     "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
@@ -718,7 +718,8 @@ QString MainWindow::autoMainView() const
 {
   // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 / 3D = 지도.
   // 차선 주행 중엔 지도가 2D 로 바뀌고(차선 지도 겹침, updateLaneMode) 차선 검출 영상은 헤드 칸에.
-  // 상자 파지(GRASP_SUPPLY)는 단계 내내 손목 카메라 (상자 위치추정 중이어도. 헤드 칸이 BOX DEBUG).
+  // 상자 파지(GRASP_SUPPLY): 상자 위치추정(box_pose_node active) 중이면 BOX (RViz 상자 + 컬러 점군,
+  // 헤드 칸은 BOX DEBUG), 그 밖의 때(팔 접근, 파지)는 손목 카메라 ARM.
   // 그 밖의 팔 단계: 상자 위치추정 중이면 BOX, 아니면 ROBOT
   const QString stage = link_->plannerState();
   if (laneMode() || stage == "NAV_3D") {
@@ -728,7 +729,7 @@ QString MainWindow::autoMainView() const
     return "MAP";
   }
   if (stage == "GRASP_SUPPLY") {
-    return "ARM";
+    return link_->boxActive() ? "BOX" : "ARM";
   }
   if (link_->visionActive()) {
     return "VISION";   // 탐지 미션: victim_box_node 판정 화면
