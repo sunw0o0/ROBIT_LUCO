@@ -161,9 +161,19 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   gostart_button_->setToolTip(
     "시작점으로 이동 (GOTO 와 같은 방식).\n켜면 로봇이 위치추정 + Nav2 를 켜고, 준비되면 로봇 mission 노드의\n"
     "mission_goals.yaml 에 적힌 start 로 자동 이동. 도착하면 꺼짐. 끄거나 STOP: 취소");
+  vision_button_ = new QPushButton("VISION 시작", ui->mainViewBox);
+  vision_button_->setObjectName("visionButton");
+  vision_button_->setStyleSheet(
+    "QPushButton#visionButton:enabled { background: #1f9d55; color: white; border-color: #1f9d55; }");
+  vision_button_->setFocusPolicy(Qt::NoFocus);
+  vision_button_->setEnabled(false);
+  vision_button_->setToolTip(
+    "4단계(VICTIM_BOX): DualSense 로 손목 카메라를 표적에 맞춘 뒤 누르면 탐지 시작 (lucoCV victim_box_node).\n"
+    "Task Planner 가 VICTIM_BOX 일 때만 눌림. 판정 실패면 다시 위치 잡고 다시 누르기, 건너뛰기는 OPTIONS 2초");
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
   main_row->addWidget(gostart_button_);
+  main_row->addWidget(vision_button_);
   // 3D 주행 컨트롤러 / 전역 플래너 (luco3dnav params/controllers/, params/planners/ 파일 이름).
   // 로봇 mission 노드가 다음에 Nav2 를 띄울 때 적용 (3D 미션, GOTO, GOSTART 모두). 주행 중이면 다음 출발부터
   ctrl_combo_ = new QComboBox(ui->mainViewBox);
@@ -228,6 +238,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
 
   connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
   connect(gostart_button_, &QPushButton::clicked, this, &MainWindow::onGoStartClicked);
+  connect(vision_button_, &QPushButton::clicked, this, [this]() {link_->startVision();});
   connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
   goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
@@ -515,6 +526,7 @@ void MainWindow::updateRobotStatus()
     joy ? "JOYSTICK" : link_->stopping() ? "STOP" : keys ? "KEYBOARD" : nav ? "NAV2" :
     lane ? "LANE" : "NONE");
   const QString planner = link_->plannerState();
+  vision_button_->setEnabled(planner == "VICTIM_BOX");
   if (planner == "ESTOP") {
     setLamp(ui->runStatePill, "error", "E-STOP");
   } else if (link_->stopping()) {
