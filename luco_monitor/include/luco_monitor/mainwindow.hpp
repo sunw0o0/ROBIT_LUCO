@@ -119,6 +119,7 @@ private:
   QPushButton * gostart_button_ = nullptr;
   QComboBox * ctrl_combo_ = nullptr;   // 3D 주행 컨트롤러: RPP MPPI (/mission/controller)
   QComboBox * plan_combo_ = nullptr;   // 전역 플래너: SMAC2D LATTICE (/mission/planner)
+  QPushButton * vision_button_ = nullptr;   // 4단계: 탐지 시작 (Task Planner 가 VICTIM_BOX 일 때만 켬)
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_pick_sub_;   // RViz 2D Goal Pose
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
   QString calib_shown_;      // 상태 글에 보인 /camera_calib/status

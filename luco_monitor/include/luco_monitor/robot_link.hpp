@@ -35,6 +35,8 @@ public:
   void addStep(const QString & name);
   void runStep(const QString & name);
   void resetPlanner();   // /task_planner/cancel: 실행 중 / FAILED -> IDLE
+  // 4단계(VICTIM_BOX): 사람이 팔로 손목 카메라 위치를 잡은 뒤 탐지 시작 (/task_planner/vision/start, FlexBE 플래너)
+  void startVision();
   // GOTO (지도에서 찍은 곳으로, 미션 목록과 별개): /mission/goto/start 로 위치추정 + Nav2 를 켜고,
   // 준비되면(gotoState() == "ready") sendGoto 로 목표. 도착하면 로봇이 스택을 끔. 취소는 stopAll
   void startGoto();
@@ -109,7 +111,7 @@ private:
   rclcpp::Node::SharedPtr node_;
   std::vector<NavAction> actions_;
   rclcpp::Client<Trigger>::SharedPtr mission_cancel_, mission_start_, goto_start_, gostart_start_;
-  rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_;
+  rclcpp::Client<Trigger>::SharedPtr planner_start_, planner_cancel_, vision_start_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr planner_state_sub_, planner_detail_sub_;
   QString planner_state_, planner_detail_;
   QElapsedTimer planner_age_, planner_since_;

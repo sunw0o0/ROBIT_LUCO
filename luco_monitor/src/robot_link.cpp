@@ -112,6 +112,7 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
 
   // ---- Task Planner (luco_taskplanner) ----
   planner_start_ = node_->create_client<Trigger>("/task_planner/start");
+  vision_start_ = node_->create_client<Trigger>("/task_planner/vision/start");
   planner_cancel_ = node_->create_client<Trigger>("/task_planner/cancel");
   planner_state_sub_ = node_->create_subscription<std_msgs::msg::String>(
     kPlannerStateTopic, rclcpp::QoS(10).reliable(),
@@ -481,6 +482,15 @@ void RobotLink::startMission()
     return;
   }
   callStart(planner_start_, "START");
+}
+
+void RobotLink::startVision()
+{
+  if (!vision_start_->service_is_ready()) {
+    emit log("WARN", "VISION: /task_planner/vision/start 없음 (FlexBE 플래너: ros2 launch luco_taskplanner flexbe_mission.launch.py)");
+    return;
+  }
+  callStart(vision_start_, "VISION");   // 4단계가 아니거나 이미 탐지 중이면 로봇이 거절 (로그에 이유)
 }
 
 void RobotLink::resetPlanner()
