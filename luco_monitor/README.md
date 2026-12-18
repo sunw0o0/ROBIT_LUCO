@@ -61,8 +61,8 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
   - 2D 차선 주행 → 2D 지도 (`MAP`, 차선 지도 겹침). 차선 검출 영상은 헤드 칸으로
   - 탐지 미션 (`victim_box_node` active) → 판정 화면 (`VISION`).
     상태(`/victim_box/status`)와 확정 결과(`/victim_box/result`)는 로그 칸에
-  - 상자 파지 (Task Planner `GRASP_SUPPLY`) → 상자 위치추정(`box_pose_node` active) 중이면 `BOX`
-    (헤드 칸 `BOX DEBUG`), 그 밖의 때(팔 접근, 파지)는 손목 카메라 `ARM`
+  - 상자 파지 (Task Planner `GRASP_SUPPLY`) → 단계 내내 `BOX` (위치추정 중엔 헤드 칸 `BOX DEBUG`,
+    손목 카메라는 `CAM_ARM` 칸)
   - 상자 위치추정 (`box_pose_node` active, 다른 단계) → RViz 상자 + 컬러 점군 (`BOX`)
   - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
 - 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`, `VISION`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
@@ -189,7 +189,7 @@ GOSTART 옆 목록 두 개. 로봇 mission 노드가 **다음에 Nav2 를 띄울
 - `PAUSE`: planner 에 일시정지가 없음 (로그 안내만)
 - 표시: 단계 이름(`/task_planner/state`), 진행 글 / 실패 이유(`/task_planner/detail`, 길면 잘림 → 마우스를 올리면 전체),
   `t_state` = 지금 상태가 된 뒤 지난 시간. `FAILED` / `ESTOP` 이면 멈춘 단계를 굵게 둔 채 표시
-- 큰 칸 `AUTO`: `LANE_DRIVE` = 2D 지도 (헤드 칸 = 차선 검출 영상), `NAV_3D` = 지도, `GRASP_SUPPLY` = 위치추정 중 `BOX`, 아니면 손목 카메라 `ARM`,
+- 큰 칸 `AUTO`: `LANE_DRIVE` = 2D 지도 (헤드 칸 = 차선 검출 영상), `NAV_3D` = 지도, `GRASP_SUPPLY` = 단계 내내 `BOX`,
   그 밖의 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
 - `PLANNER` 램프: planner 가 떠 있으면 켜짐 (`FAILED` 주황, `ESTOP` 빨강). 상단 `E-STOP`: `/estop`(Bool) 을 보내는 노드가 없으면 `N/A`
 - `GOTO` 는 planner 가 단계를 실행 중이면 켜지지 않음
