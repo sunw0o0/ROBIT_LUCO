@@ -44,6 +44,11 @@ public:
   // map 좌표, yaw = 도착했을 때 정면(카메라 쪽) 방향
   void sendGoto(double x, double y, double yaw);
   bool gotoActive() const;           // GOTO 켜는 중 ~ 이동 중
+  // 3D 주행 컨트롤러 / 전역 플래너 고르기 (luco3dnav mission 노드). kind = "controller" | "planner".
+  // /mission/<kind> 로 이름을 보내면 로봇이 다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터).
+  // 로봇의 현재 값은 /mission/nav_config ("controller=rpp planner=smac2d"). 미션 노드가 없으면 빈 문자열
+  void setNavConfig(const QString & kind, const QString & name);
+  QString navConfig(const QString & kind) const;
   QString gotoState() const;         // GOTO 상태 ('goto ' 뺀 것). GOTO 가 아니면 빈 문자열
 
   bool stopping() const {return stop_timer_.isValid();}
@@ -68,6 +73,9 @@ public:
   bool calibRunning() const;
   // 상자 위치추정 중 (lucoCV box_pose_node 가 active, /box_pose_node/state)
   bool boxActive() const;
+  // 탐지 미션 중 (lucoCV victim_box_node 가 active, /victim_box_node/state). 상태 글은 /victim_box/status
+  bool visionActive() const;
+  QString visionStatus() const;      // 노드가 없으면 빈 문자열
   bool baseAlive() const;
   bool joystickActive() const;
   // Task Planner 상태 (IDLE / 단계 이름 / DONE / FAILED / ESTOP). 플래너가 안 떠 있으면 빈 문자열
@@ -80,6 +88,7 @@ public:
 
 signals:
   void log(const QString & level, const QString & text);
+  void navConfigChanged();   // /mission/nav_config 가 바뀜
 
 private:
   using CancelGoal = action_msgs::srv::CancelGoal;
@@ -108,10 +117,16 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
   bool estop_pressed_ = false;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
+  std::map<QString, rclcpp::Publisher<std_msgs::msg::String>::SharedPtr> nav_config_pub_;   // kind ->
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr nav_config_sub_;
+  std::map<QString, QString> nav_config_;   // 로봇이 알려준 현재 값 (kind -> 이름)
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> steps_;
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> calib_;   // mode -> 서비스
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr calib_sub_, box_sub_;
   QString calib_status_, box_state_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr vision_state_sub_, vision_status_sub_,
+    vision_result_sub_;
+  QString vision_state_, vision_status_, vision_result_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;

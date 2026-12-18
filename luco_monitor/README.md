@@ -37,6 +37,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `odom_frame` | `odom` | 차선 지도 좌표 |
 | `box_debug_topic` | `/box_pose_node/debug/compressed` | 상자 위치추정 중 헤드 칸 영상 (검출 박스) |
 | `box_cloud_topic`, `box_markers_topic` | `/box_pose_node/cloud`, `/box_pose_node/markers` | `BOX` 화면의 컬러 점군 / 상자 |
+| `vision_debug_topic` | `/victim_box/debug/image/compressed` | `VISION` 화면 (lucoCV victim_box_node: 원형 표적 / 회전 원판 / QR / 하즈맷 판정) |
 
 ```bash
 ros2 run luco_monitor luco_monitor --ros-args -p cloud_topic:='""'   # 라이다 점 끄기
@@ -58,9 +59,12 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 - 큰 칸 `MAIN`은 위 `VIEW` 목록으로: `AUTO`(기본) = 미션에 맞춰 바뀜
   - 3D 주행(Nav2, 3D Nav 미션) · GOTO · 대기 중 → 지도 (`MAP`)
   - 2D 차선 주행 → 2D 지도 (`MAP`, 차선 지도 겹침). 차선 검출 영상은 헤드 칸으로
-  - 상자 위치추정 (`box_pose_node` active) → RViz 상자 + 컬러 점군 (`BOX`)
+  - 탐지 미션 (`victim_box_node` active) → 판정 화면 (`VISION`).
+    상태(`/victim_box/status`)와 확정 결과(`/victim_box/result`)는 로그 칸에
+  - 상자 파지 (Task Planner `GRASP_SUPPLY`) → 단계 내내 손목 카메라 (`ARM`). 상자 위치추정 중엔 헤드 칸이 `BOX DEBUG`
+  - 상자 위치추정 (`box_pose_node` active, 상자 파지 단계 밖) → RViz 상자 + 컬러 점군 (`BOX`)
   - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
-- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
+- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`, `VISION`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
 - 지도가 아닐 때는 지도를, 지도일 때는 큰 칸 영상 구독을 끔
 
 `bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:
@@ -158,6 +162,20 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
   `start` 가 `null` 이면 로봇이 거부하고 로그에 `GOSTART: 시작점 좌표 미설정` 이 뜸
 - 로봇의 `luco3dnav` 가 GOSTART 추가 버전이어야 함 (`mission.py` 의 `/mission/gostart/start`)
 
+## CTRL / PLAN (3D 주행 컨트롤러 / 플래너 고르기)
+
+GOSTART 옆 목록 두 개. 로봇 mission 노드가 **다음에 Nav2 를 띄울 때** 적용 (3D 미션, GOTO, GOSTART 모두).
+주행 중에 바꾸면 다음 출발부터. 목록은 로봇의 현재 값(`/mission/nav_config`)을 보여주고, 미션 노드가 없으면 꺼짐.
+
+| 목록 | 토픽 (std_msgs/String) | 고를 것 |
+|---|---|---|
+| `CTRL` | `/mission/controller` | `RPP` (기본, 20 Hz) / `MPPI` (10 Hz, CPU 많이 씀) |
+| `PLAN` | `/mission/planner` | `SMAC2D` (기본) / `LATTICE` (방향까지 탐색, 좁은 곳에서 실패할 수 있음) |
+
+- 이름은 로봇 `luco3dnav_navigation/params/controllers/`, `params/planners/` 의 파일 이름. 없는 이름은 로봇이 거부
+- 목표 0.8 m 안에서는 컨트롤러와 상관없이 Graceful 로 접근 (luco3dnav README "도착 접근")
+- 로봇의 `luco3dnav` 가 컨트롤러 선택 추가 버전이어야 함. 아니면 로그에 `/mission/controller 를 받는 노드가 없음`
+
 ## 미션 (Task Planner)
 
 로봇의 `luco_taskplanner`(`planner` 또는 `planner_bt`, 둘 중 하나만)와 연결. 단계 이름과 순서는 planner 의 `STAGES`:
@@ -170,7 +188,8 @@ MAP ↔ ROBOT 을 바꿀 때만 시점이 바뀜 (같은 보기에서 돌려 놓
 - `PAUSE`: planner 에 일시정지가 없음 (로그 안내만)
 - 표시: 단계 이름(`/task_planner/state`), 진행 글 / 실패 이유(`/task_planner/detail`, 길면 잘림 → 마우스를 올리면 전체),
   `t_state` = 지금 상태가 된 뒤 지난 시간. `FAILED` / `ESTOP` 이면 멈춘 단계를 굵게 둔 채 표시
-- 큰 칸 `AUTO`: `LANE_DRIVE` = 2D 지도 (헤드 칸 = 차선 검출 영상), `NAV_3D` = 지도, 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
+- 큰 칸 `AUTO`: `LANE_DRIVE` = 2D 지도 (헤드 칸 = 차선 검출 영상), `NAV_3D` = 지도, `GRASP_SUPPLY` = 손목 카메라 `ARM`,
+  그 밖의 팔 단계 = 상자 위치추정 중이면 `BOX`, 아니면 `ROBOT`
 - `PLANNER` 램프: planner 가 떠 있으면 켜짐 (`FAILED` 주황, `ESTOP` 빨강). 상단 `E-STOP`: `/estop`(Bool) 을 보내는 노드가 없으면 `N/A`
 - `GOTO` 는 planner 가 단계를 실행 중이면 켜지지 않음
 

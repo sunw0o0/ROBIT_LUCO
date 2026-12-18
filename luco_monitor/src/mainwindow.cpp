@@ -12,6 +12,7 @@
 #include <QStyle>
 
 #include <cmath>
+#include <tuple>
 
 #ifdef LUCO_WITH_RVIZ
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -124,11 +125,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   // 상자 위치추정(box_pose_node active) 때 헤드 칸에 보일 검출 디버그 영상 (lucoCV box_pose)
   box_debug_topic_ = node_->declare_parameter<std::string>(
     "box_debug_topic", "/box_pose_node/debug/compressed");
+  // 탐지 미션(원형 표적 / 회전 원판 / QR / 하즈맷) 화면 (lucoCV victim_box_node, all_live 화면)
+  const auto vision_topic = node_->declare_parameter<std::string>(
+    "vision_debug_topic", "/victim_box/debug/image/compressed");
   head_topic_ = head_topic;
   lane_topic_ = lane_topic;
   // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
   main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
-    {"BOX", box_debug_topic_}};
+    {"BOX", box_debug_topic_}, {"VISION", vision_topic}};
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, "", "MAIN", ui->mainViewBox, ui->mainView));   // 토픽은 applyMainView 가 정함
   cameras_.push_back(std::make_unique<CameraFeed>(
@@ -160,14 +164,50 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   goto_label_ = new QLabel(ui->mainViewBox);
   main_row->addWidget(goto_button_);
   main_row->addWidget(gostart_button_);
+  // 3D 주행 컨트롤러 / 전역 플래너 (luco3dnav params/controllers/, params/planners/ 파일 이름).
+  // 로봇 mission 노드가 다음에 Nav2 를 띄울 때 적용 (3D 미션, GOTO, GOSTART 모두). 주행 중이면 다음 출발부터
+  ctrl_combo_ = new QComboBox(ui->mainViewBox);
+  ctrl_combo_->setObjectName("ctrlCombo");
+  ctrl_combo_->addItem("RPP", "rpp");
+  ctrl_combo_->addItem("MPPI", "mppi");
+  ctrl_combo_->setToolTip(
+    "3D 주행 로컬 컨트롤러 (/mission/controller)\n"
+    "RPP: Regulated Pure Pursuit, 20 Hz. 가볍고 경로를 그대로 따라감 (기본)\n"
+    "MPPI: 샘플링 최적화, 10 Hz. 장애물 피해 부드럽게, CPU 많이 씀\n"
+    "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터). 목표 0.8 m 안은 둘 다 Graceful 로 접근");
+  plan_combo_ = new QComboBox(ui->mainViewBox);
+  plan_combo_->setObjectName("planCombo");
+  plan_combo_->addItem("SMAC2D", "smac2d");
+  plan_combo_->addItem("LATTICE", "lattice");
+  plan_combo_->setToolTip(
+    "3D 주행 전역 플래너 (/mission/planner)\n"
+    "SMAC2D: 격자 A*, 빠르고 안정적 (기본)\n"
+    "LATTICE: 로봇 방향까지 탐색, 곡선이 매끄러움. 좁은 곳에서 경로 실패할 수 있음\n"
+    "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터)");
+  for (auto [label, combo, kind] : {std::tuple{"CTRL", ctrl_combo_, "controller"},
+      std::tuple{"PLAN", plan_combo_, "planner"}})
+  {
+    combo->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+    main_row->addWidget(new QLabel(label, ui->mainViewBox));
+    main_row->addWidget(combo);
+    const QString k = kind;
+    connect(combo, qOverload<int>(&QComboBox::activated), this, [this, combo, k](int) {
+        const QString name = combo->currentData().toString();
+        if (name != link_->navConfig(k)) {
+          link_->setNavConfig(k, name);
+        }
+      });
+  }
+  connect(link_.get(), &RobotLink::navConfigChanged, this, &MainWindow::syncNavConfig);
   main_row->addWidget(goto_label_, 1);
   main_row->addWidget(new QLabel("VIEW", ui->mainViewBox));
   view_combo_ = new QComboBox(ui->mainViewBox);
   view_combo_->setObjectName("mainViewCombo");
   view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
   view_combo_->setToolTip(
-    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 상자 위치추정 = BOX,\n"
-    "      그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = 2D 지도, 상자 파지(S1) = ARM, 상자 위치추정 = BOX,\n"
+    "      탐지 미션(victim_box_node active) = VISION, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "VISION: 원형 표적 / 회전 원판 / QR / 하즈맷 판정 화면 (결과 글은 아래 로그 칸에도)\n"
     "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
     "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치");
   view_combo_->addItem("AUTO");
@@ -500,6 +540,7 @@ void MainWindow::updateRobotStatus()
     guard_fault ? "DRIVE " + guard : QString("DRIVE"));
 
   updateGoto();
+  syncNavConfig();
   updateCalib();
   updateHeadView();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
@@ -677,13 +718,20 @@ QString MainWindow::autoMainView() const
 {
   // Task Planner 단계가 먼저 (모듈 상태가 오기 전에도 바로 바뀌게): 차선 / 3D = 지도.
   // 차선 주행 중엔 지도가 2D 로 바뀌고(차선 지도 겹침, updateLaneMode) 차선 검출 영상은 헤드 칸에.
-  // 팔 단계는 아래: 상자 위치추정 중이면 BOX, 아니면 ROBOT
+  // 상자 파지(GRASP_SUPPLY)는 단계 내내 손목 카메라 (상자 위치추정 중이어도. 헤드 칸이 BOX DEBUG).
+  // 그 밖의 팔 단계: 상자 위치추정 중이면 BOX, 아니면 ROBOT
   const QString stage = link_->plannerState();
   if (laneMode() || stage == "NAV_3D") {
     return "MAP";
   }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
+  }
+  if (stage == "GRASP_SUPPLY") {
+    return "ARM";
+  }
+  if (link_->visionActive()) {
+    return "VISION";   // 탐지 미션: victim_box_node 판정 화면
   }
   if (link_->boxActive()) {
     return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)
@@ -856,6 +904,22 @@ void MainWindow::onGoalPicked(double x, double y, double yaw)
     return;
   }
   link_->sendGoto(x, y, yaw);
+}
+
+void MainWindow::syncNavConfig()
+{
+  if (ctrl_combo_ == nullptr) {
+    return;
+  }
+  for (auto [combo, kind] : {std::pair{ctrl_combo_, "controller"}, std::pair{plan_combo_, "planner"}}) {
+    const QString v = link_->navConfig(kind);
+    combo->setEnabled(!v.isEmpty());   // 미션 노드가 없으면 보낼 곳이 없음
+    const int i = combo->findData(v);
+    if (i >= 0 && i != combo->currentIndex()) {
+      QSignalBlocker block(combo);
+      combo->setCurrentIndex(i);
+    }
+  }
 }
 
 void MainWindow::updateGoto()

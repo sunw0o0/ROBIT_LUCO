@@ -18,6 +18,11 @@ const char * const kPlannerStateTopic = "/task_planner/state";   // 10 Hz
 constexpr qint64 kPlannerAliveMs = 1500;
 const char * const kCalibTopic = "/camera_calib/status";   // lucoCV lane_nav camera_calib_tf
 const char * const kBoxStateTopic = "/box_pose_node/state";  // lucoCV box_pose (라이프사이클 상태)
+// lucoCV victim_box_node (탐지 미션): 라이프사이클 상태 / 작업 상태 (태스크 플래너 규약) / 확정 결과 한 줄
+const char * const kVisionStateTopic = "/victim_box_node/state";
+const char * const kVisionStatusTopic = "/victim_box/status";
+const char * const kVisionResultTopic = "/victim_box/result";
+const char * const kNavConfigTopic = "/mission/nav_config";   // "controller=rpp planner=smac2d"
 const char * const kGotoPrefix = "goto ";   // GOTO 중 미션 상태 앞에 붙음 (mission.py)
 
 // 진행 중인 상태인지 (대기 / 끝 / 실패가 아님). GOTO 상태는 'goto ' 를 뺀 뒤 봄
@@ -62,6 +67,29 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
   gostart_start_ = node_->create_client<Trigger>("/mission/gostart/start");
   goto_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
     "/mission/goto", rclcpp::QoS(1).reliable());
+  // 컨트롤러 / 플래너 고르기: mission.py 는 기본 QoS(reliable, volatile)로 구독
+  for (const char * kind : {"controller", "planner"}) {
+    nav_config_pub_[kind] = node_->create_publisher<std_msgs::msg::String>(
+      std::string("/mission/") + kind, rclcpp::QoS(1).reliable());
+  }
+  nav_config_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kNavConfigTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      std::map<QString, QString> c;
+      for (const QString & kv : QString::fromStdString(m.data).split(' ', Qt::SkipEmptyParts)) {
+        const int eq = kv.indexOf('=');
+        if (eq > 0) {
+          c[kv.left(eq)] = kv.mid(eq + 1);
+        }
+      }
+      if (c != nav_config_) {
+        if (!nav_config_.empty()) {   // 처음 받는 값(지금 설정)은 로그에 안 남김
+          emit log("INFO", "주행 설정: " + QString::fromStdString(m.data) + " (다음 Nav2 출발부터)");
+        }
+        nav_config_ = c;
+        emit navConfigChanged();
+      }
+    });
   mission_sub_ = node_->create_subscription<std_msgs::msg::String>(
     kMissionTopic, rclcpp::QoS(1).reliable().transient_local(),
     [this](const std_msgs::msg::String & m) {
@@ -133,6 +161,29 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
       }
       box_state_ = s;
     });
+  // 탐지 미션 (lucoCV victim_box_node): 상태 / 결과를 로그 칸에. running 은 확정 개수만 바뀌므로 안 남김
+  vision_state_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionStateTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {vision_state_ = QString::fromStdString(m.data);});
+  vision_status_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionStatusTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != vision_status_ && !s.startsWith("running")) {
+        emit log(s.startsWith("failed") ? "WARN" : "INFO", "victim_box: " + s);
+      }
+      vision_status_ = s;
+    });
+  vision_result_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionResultTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      // 작업 결과는 status 와 같은 글이라 status 쪽에서 이미 남김. 자유 실행 중 확정만
+      if (s != vision_result_ && !s.startsWith("succeeded") && !s.startsWith("failed")) {
+        emit log("INFO", "victim_box 확정: " + s);
+      }
+      vision_result_ = s;
+    });
 
   guard_sub_ = node_->create_subscription<std_msgs::msg::String>(
     "/drive_guard/state", rclcpp::SensorDataQoS().keep_last(1),
@@ -190,6 +241,32 @@ QString RobotLink::gotoState() const
 bool RobotLink::gotoActive() const
 {
   return missionStatus().startsWith(kGotoPrefix) && missionActive();
+}
+
+QString RobotLink::navConfig(const QString & kind) const
+{
+  if (node_->count_publishers(kNavConfigTopic) == 0) {
+    return QString();
+  }
+  const auto it = nav_config_.find(kind);
+  return it == nav_config_.end() ? QString() : it->second;
+}
+
+void RobotLink::setNavConfig(const QString & kind, const QString & name)
+{
+  const auto it = nav_config_pub_.find(kind);
+  if (it == nav_config_pub_.end()) {
+    return;
+  }
+  if (it->second->get_subscription_count() == 0) {
+    emit log("WARN", QString("/mission/%1 를 받는 노드가 없음 (로봇 luco3dnav 가 컨트롤러 선택 추가 버전인지 확인)")
+      .arg(kind));
+    emit navConfigChanged();   // 목록을 로봇 값으로 되돌림
+    return;
+  }
+  std_msgs::msg::String m;
+  m.data = name.toStdString();
+  it->second->publish(m);
 }
 
 void RobotLink::startGoto()
@@ -315,6 +392,16 @@ bool RobotLink::calibRunning() const
 bool RobotLink::boxActive() const
 {
   return node_->count_publishers(kBoxStateTopic) > 0 && box_state_ == "active";
+}
+
+bool RobotLink::visionActive() const
+{
+  return node_->count_publishers(kVisionStateTopic) > 0 && vision_state_ == "active";
+}
+
+QString RobotLink::visionStatus() const
+{
+  return node_->count_publishers(kVisionStatusTopic) > 0 ? vision_status_ : QString();
 }
 
 bool RobotLink::baseAlive() const {return fresh(odom_age_, kAliveMs);}
