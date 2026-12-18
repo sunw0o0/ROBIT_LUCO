@@ -68,7 +68,7 @@ public:
   bool calibRunning() const;
   // 상자 위치추정 중 (lucoCV box_pose_node 가 active, /box_pose_node/state)
   bool boxActive() const;
-  // 탐지 미션 중 (lucoCV vision_node 가 active, /vision_node/state). 상태 글은 /vision/status
+  // 탐지 미션 중 (lucoCV victim_box_node 가 active, /victim_box_node/state). 상태 글은 /victim_box/status
   bool visionActive() const;
   QString visionStatus() const;      // 노드가 없으면 빈 문자열
   bool baseAlive() const;
