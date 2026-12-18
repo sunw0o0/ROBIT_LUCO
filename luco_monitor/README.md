@@ -37,6 +37,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `odom_frame` | `odom` | 차선 지도 좌표 |
 | `box_debug_topic` | `/box_pose_node/debug/compressed` | 상자 위치추정 중 헤드 칸 영상 (검출 박스) |
 | `box_cloud_topic`, `box_markers_topic` | `/box_pose_node/cloud`, `/box_pose_node/markers` | `BOX` 화면의 컬러 점군 / 상자 |
+| `vision_debug_topic` | `/vision/debug/image/compressed` | `VISION` 화면 (lucoCV vision_node: 원형 표적 / 회전 원판 / QR / 하즈맷 판정) |
 
 ```bash
 ros2 run luco_monitor luco_monitor --ros-args -p cloud_topic:='""'   # 라이다 점 끄기
@@ -58,9 +59,11 @@ Nav2(`START`, `STEP`의 S2)만 **라이다 쪽**을 앞세워 달리므로, 미�
 - 큰 칸 `MAIN`은 위 `VIEW` 목록으로: `AUTO`(기본) = 미션에 맞춰 바뀜
   - 3D 주행(Nav2, 3D Nav 미션) · GOTO · 대기 중 → 지도 (`MAP`)
   - 2D 차선 주행 → 2D 지도 (`MAP`, 차선 지도 겹침). 차선 검출 영상은 헤드 칸으로
+  - 탐지 미션 (`vision_node` active, 또는 Task Planner 단계 `VISION`) → 판정 화면 (`VISION`).
+    상태(`/vision/status`)와 확정 결과(`/vision/result`)는 로그 칸에
   - 상자 위치추정 (`box_pose_node` active) → RViz 상자 + 컬러 점군 (`BOX`)
   - 그 밖의 미션 단계 (매니퓰레이터: 팔 준비, 파지 등) → RViz 로봇 모델 가까이 (`ROBOT`). RViz 가 없으면 손목 카메라
-- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
+- 직접 고르기: `MAP`, `ROBOT`, `LANE`, `ARM`, `HEAD`, `BOX`, `VISION`. 칸 제목에 지금 보이는 것과 `(AUTO)` 표시
 - 지도가 아닐 때는 지도를, 지도일 때는 큰 칸 영상 구독을 끔
 
 `bringup_luco`가 카메라도 같이 켭니다 (끄려면 `with_cameras:=false`). 카메라만 따로 켤 때는 로봇 PC에서:

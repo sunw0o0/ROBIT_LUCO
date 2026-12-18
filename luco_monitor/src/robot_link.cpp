@@ -18,6 +18,9 @@ const char * const kPlannerStateTopic = "/task_planner/state";   // 10 Hz
 constexpr qint64 kPlannerAliveMs = 1500;
 const char * const kCalibTopic = "/camera_calib/status";   // lucoCV lane_nav camera_calib_tf
 const char * const kBoxStateTopic = "/box_pose_node/state";  // lucoCV box_pose (라이프사이클 상태)
+const char * const kVisionStateTopic = "/vision_node/state";   // lucoCV vision_node (라이프사이클 상태)
+const char * const kVisionStatusTopic = "/vision/status";      // 탐지 미션 작업 상태 (태스크 플래너 규약)
+const char * const kVisionResultTopic = "/vision/result";      // 확정 결과 한 줄
 const char * const kGotoPrefix = "goto ";   // GOTO 중 미션 상태 앞에 붙음 (mission.py)
 
 // 진행 중인 상태인지 (대기 / 끝 / 실패가 아님). GOTO 상태는 'goto ' 를 뺀 뒤 봄
@@ -132,6 +135,29 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
         emit log("INFO", "box_pose: " + s);
       }
       box_state_ = s;
+    });
+  // 탐지 미션 (lucoCV vision_node): 상태 / 결과를 로그 칸에. running 은 확정 개수만 바뀌므로 안 남김
+  vision_state_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionStateTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {vision_state_ = QString::fromStdString(m.data);});
+  vision_status_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionStatusTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != vision_status_ && !s.startsWith("running")) {
+        emit log(s.startsWith("failed") ? "WARN" : "INFO", "vision: " + s);
+      }
+      vision_status_ = s;
+    });
+  vision_result_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kVisionResultTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      // 작업 결과는 status 와 같은 글이라 status 쪽에서 이미 남김. 자유 실행 중 확정만
+      if (s != vision_result_ && !s.startsWith("succeeded") && !s.startsWith("failed")) {
+        emit log("INFO", "vision 확정: " + s);
+      }
+      vision_result_ = s;
     });
 
   guard_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -315,6 +341,16 @@ bool RobotLink::calibRunning() const
 bool RobotLink::boxActive() const
 {
   return node_->count_publishers(kBoxStateTopic) > 0 && box_state_ == "active";
+}
+
+bool RobotLink::visionActive() const
+{
+  return node_->count_publishers(kVisionStateTopic) > 0 && vision_state_ == "active";
+}
+
+QString RobotLink::visionStatus() const
+{
+  return node_->count_publishers(kVisionStatusTopic) > 0 ? vision_status_ : QString();
 }
 
 bool RobotLink::baseAlive() const {return fresh(odom_age_, kAliveMs);}

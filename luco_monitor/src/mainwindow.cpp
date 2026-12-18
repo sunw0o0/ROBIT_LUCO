@@ -124,11 +124,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   // 상자 위치추정(box_pose_node active) 때 헤드 칸에 보일 검출 디버그 영상 (lucoCV box_pose)
   box_debug_topic_ = node_->declare_parameter<std::string>(
     "box_debug_topic", "/box_pose_node/debug/compressed");
+  // 탐지 미션(원형 표적 / 회전 원판 / QR / 하즈맷) 화면 (lucoCV vision_node, all_live 화면)
+  const auto vision_topic = node_->declare_parameter<std::string>(
+    "vision_debug_topic", "/vision/debug/image/compressed");
   head_topic_ = head_topic;
   lane_topic_ = lane_topic;
   // BOX: RViz 에서 상자 + 컬러 점군. RViz 가 없으면 큰 칸에 상자 디버그 영상 (applyMainView)
   main_sources_ = {{"LANE", lane_topic}, {"ARM", arm_topic}, {"HEAD", head_topic},
-    {"BOX", box_debug_topic_}};
+    {"BOX", box_debug_topic_}, {"VISION", vision_topic}};
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, "", "MAIN", ui->mainViewBox, ui->mainView));   // 토픽은 applyMainView 가 정함
   cameras_.push_back(std::make_unique<CameraFeed>(
@@ -167,7 +170,8 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   view_combo_->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
   view_combo_->setToolTip(
     "AUTO: 3D 주행·GOTO·대기 = 지도, 차선 주행 = LANE, 상자 위치추정 = BOX,\n"
-    "      그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "      탐지 미션(vision_node active) = VISION, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
+    "VISION: 원형 표적 / 회전 원판 / QR / 하즈맷 판정 화면 (결과 글은 아래 로그 칸에도)\n"
     "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
     "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치");
   view_combo_->addItem("AUTO");
@@ -684,6 +688,9 @@ QString MainWindow::autoMainView() const
   }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
+  }
+  if (link_->visionActive() || stage == "VISION") {
+    return "VISION";   // 탐지 미션: vision_node 판정 화면
   }
   if (link_->boxActive()) {
     return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)

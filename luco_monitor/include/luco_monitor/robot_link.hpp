@@ -68,6 +68,9 @@ public:
   bool calibRunning() const;
   // 상자 위치추정 중 (lucoCV box_pose_node 가 active, /box_pose_node/state)
   bool boxActive() const;
+  // 탐지 미션 중 (lucoCV vision_node 가 active, /vision_node/state). 상태 글은 /vision/status
+  bool visionActive() const;
+  QString visionStatus() const;      // 노드가 없으면 빈 문자열
   bool baseAlive() const;
   bool joystickActive() const;
   // Task Planner 상태 (IDLE / 단계 이름 / DONE / FAILED / ESTOP). 플래너가 안 떠 있으면 빈 문자열
@@ -112,6 +115,9 @@ private:
   std::map<QString, rclcpp::Client<Trigger>::SharedPtr> calib_;   // mode -> 서비스
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr calib_sub_, box_sub_;
   QString calib_status_, box_state_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr vision_state_sub_, vision_status_sub_,
+    vision_result_sub_;
+  QString vision_state_, vision_status_, vision_result_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_, guard_sub_, lane_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr joy_sub_;
