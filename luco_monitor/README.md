@@ -170,8 +170,8 @@ GOSTART 옆 목록 두 개. 로봇 mission 노드가 **다음에 Nav2 를 띄울
 
 | 목록 | 토픽 (std_msgs/String) | 고를 것 |
 |---|---|---|
-| `CTRL` | `/mission/controller` | `RPP` (기본, 20 Hz) / `MPPI` (10 Hz, CPU 많이 씀) |
-| `PLAN` | `/mission/planner` | `SMAC2D` (기본) / `LATTICE` (방향까지 탐색, 좁은 곳에서 실패할 수 있음) |
+| `CTRL` | `/mission/controller` | `MPPI` (기본, 10 Hz, 상한 1.0 m/s, CPU 많이 씀) / `RPP` (20 Hz, 순항 0.9 m/s) |
+| `PLAN` | `/mission/planner` | `LATTICE` (기본, 방향까지 탐색, 좁은 곳에서 실패할 수 있음) / `SMAC2D` (격자 A*) |
 
 - 이름은 로봇 `luco3dnav_navigation/params/controllers/`, `params/planners/` 의 파일 이름. 없는 이름은 로봇이 거부
 - 목표 0.8 m 안에서는 컨트롤러와 상관없이 Graceful 로 접근 (luco3dnav README "도착 접근")

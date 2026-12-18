@@ -178,21 +178,21 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   // 로봇 mission 노드가 다음에 Nav2 를 띄울 때 적용 (3D 미션, GOTO, GOSTART 모두). 주행 중이면 다음 출발부터
   ctrl_combo_ = new QComboBox(ui->mainViewBox);
   ctrl_combo_->setObjectName("ctrlCombo");
+  ctrl_combo_->addItem("MPPI", "mppi");   // 로봇 기본 (luco3dnav 2026-12-18)
   ctrl_combo_->addItem("RPP", "rpp");
-  ctrl_combo_->addItem("MPPI", "mppi");
   ctrl_combo_->setToolTip(
     "3D 주행 로컬 컨트롤러 (/mission/controller)\n"
-    "RPP: Regulated Pure Pursuit, 20 Hz. 가볍고 경로를 그대로 따라감 (기본)\n"
-    "MPPI: 샘플링 최적화, 10 Hz. 장애물 피해 부드럽게, CPU 많이 씀\n"
+    "MPPI: 샘플링 최적화, 10 Hz, 상한 1.0 m/s. 장애물 피해 부드럽게, CPU 많이 씀 (기본)\n"
+    "RPP: Regulated Pure Pursuit, 20 Hz, 순항 0.9 m/s. 가볍고 경로를 그대로 따라감\n"
     "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터). 목표 0.8 m 안은 둘 다 Graceful 로 접근");
   plan_combo_ = new QComboBox(ui->mainViewBox);
   plan_combo_->setObjectName("planCombo");
+  plan_combo_->addItem("LATTICE", "lattice");   // 로봇 기본 (luco3dnav 2026-12-18)
   plan_combo_->addItem("SMAC2D", "smac2d");
-  plan_combo_->addItem("LATTICE", "lattice");
   plan_combo_->setToolTip(
     "3D 주행 전역 플래너 (/mission/planner)\n"
-    "SMAC2D: 격자 A*, 빠르고 안정적 (기본)\n"
-    "LATTICE: 로봇 방향까지 탐색, 곡선이 매끄러움. 좁은 곳에서 경로 실패할 수 있음\n"
+    "LATTICE: 로봇 방향까지 탐색, 곡선이 매끄러움. 좁은 곳에서 경로 실패할 수 있음 (기본)\n"
+    "SMAC2D: 격자 A*, 빠르고 안정적\n"
     "다음에 Nav2 를 띄울 때 적용 (주행 중이면 다음 출발부터)");
   for (auto [label, combo, kind] : {std::tuple{"CTRL", ctrl_combo_, "controller"},
       std::tuple{"PLAN", plan_combo_, "planner"}})
