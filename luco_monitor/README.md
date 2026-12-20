@@ -89,6 +89,19 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
   map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
 - 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
 
+### 2D DRIVE (차선 주행 제어기)
+
+`CONTROL` 옆 칸. 로봇 `lane_drive` 의 `drive_mode` 파라미터를 바꿈 (다음 출발부터, 주행 중에는 목록이 꺼짐).
+
+| CTRL | MPPI | drive_mode | 동작 |
+|---|---|---|---|
+| `RPP` | (꺼짐) | `rpp` | RPP, 장애물 앞에서 멈춤 |
+| `MPPI` | `STOP ONLY` | `mppi` | MPPI, 회피 없음 (정지는 로봇 collision_monitor) |
+| `MPPI` | `LANE MAP` | `mppi_lane` | MPPI, 회피 없음 + MPPI 지역 지도에 흰 선 벽 |
+
+- 아래 글: 로봇이 알려 준 지금 모드 (`/lane_drive/drive_mode`). 로봇이 거절하면 로그 칸에 이유
+- `lane_drive 없음`: 로봇에 lucoCV lane_nav 가 2026-12-21 이후 버전이 아니거나 차선 주행 스택이 안 떠 있음
+
 ## 상자 위치추정 (BOX, lucoCV box_pose)
 
 `/box_pose_node/state` 가 `active` 이면 (태스크 플래너가 상자 단계에서 activate):

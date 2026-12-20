@@ -78,6 +78,9 @@ private:
   // ---- 카메라 장착 보정 (CAM CALIB) ----
   void onCalibClicked(const QString & mode);   // camera / mount / quick (RobotLink::startCalib)
   void updateCalib();                     // 10 Hz: 상태 글, 재는 중에는 버튼 끄기
+  // 2D DRIVE: CTRL (RPP / MPPI) + MPPI (STOP ONLY / LANE MAP) -> 로봇 lane_drive drive_mode
+  void onLaneDrivePicked();               // 사람이 목록에서 고름
+  void updateLaneDrive();                 // 10 Hz: 로봇 값으로 목록 맞추기, 주행 중에는 끄기
   // ---- 상자 위치추정 (box_pose_node active) ----
   // 10 Hz: 헤드 칸 = 차선 주행 중 LANE (차선 검출 영상) / 상자 위치추정 중 BOX DEBUG / 그 밖엔 원본
   void updateHeadView();
@@ -120,6 +123,9 @@ private:
   int mission_row_ = 0;      // 마지막으로 실행한 단계 (목록의 줄 번호)
   QString calib_shown_;      // 상태 글에 보인 /camera_calib/status
   QElapsedTimer calib_since_;   // 버튼을 누른 뒤 (로봇이 running 을 낼 때까지 버튼을 끔)
+  QString lane_mode_wanted_;    // 고른 drive_mode (로봇이 바꿔 줄 때까지 목록을 로봇 값으로 되돌리지 않음)
+  QElapsedTimer lane_mode_since_;
+  QString lane_mode_shown_;     // 상태 글에 보인 것
   std::string head_topic_, box_debug_topic_;
   bool rviz_box_on_ = false;   // RViz 의 BoxCloud / BoxMarkers 를 켰는지
   std::string lane_topic_;     // 차선 검출 영상 (lane_debug_topic)

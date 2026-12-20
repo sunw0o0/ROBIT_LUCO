@@ -1322,7 +1322,7 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
      </layout>
     </item>
     <item>
-     <layout class="QHBoxLayout" name="bottomLayout" stretch="0,0,0,1">
+     <layout class="QHBoxLayout" name="bottomLayout" stretch="0,0,0,0,1">
       <property name="spacing">
        <number>6</number>
       </property>
@@ -1409,6 +1409,125 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
            </property>
            <property name="toolTip">
             <string>즉시 정지 + 키보드 조종 끄기</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QGroupBox" name="laneDriveBox">
+        <property name="title">
+         <string>2D DRIVE</string>
+        </property>
+        <property name="toolTip">
+         <string>2D 차선 주행 제어기 (로봇 lane_drive 의 drive_mode). 고르면 다음 출발부터 적용, 주행 중에는 못 바꿈.
+RPP: 장애물 앞에서 멈춤
+MPPI STOP ONLY: 회피 없음, 장애물 앞 정지는 collision_monitor 만
+MPPI LANE MAP: 회피 없음 + MPPI 지역 지도에 흰 선 벽 (바퀴가 선에 안 닿는 궤적만)</string>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>170</height>
+         </size>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>170</width>
+          <height>0</height>
+         </size>
+        </property>
+        <layout class="QGridLayout" name="laneDriveLayout">
+         <property name="horizontalSpacing">
+          <number>4</number>
+         </property>
+         <property name="verticalSpacing">
+          <number>4</number>
+         </property>
+         <property name="leftMargin">
+          <number>6</number>
+         </property>
+         <property name="topMargin">
+          <number>6</number>
+         </property>
+         <property name="rightMargin">
+          <number>6</number>
+         </property>
+         <property name="bottomMargin">
+          <number>6</number>
+         </property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="laneCtrlCaption">
+           <property name="text">
+            <string>CTRL</string>
+           </property>
+           <property name="role" stdset="0">
+            <string>caption</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QComboBox" name="laneCtrlCombo">
+           <property name="toolTip">
+            <string>차선 주행 제어기: RPP / MPPI</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>RPP</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>MPPI</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="laneMppiCaption">
+           <property name="text">
+            <string>MPPI</string>
+           </property>
+           <property name="role" stdset="0">
+            <string>caption</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="laneMppiCombo">
+           <property name="toolTip">
+            <string>STOP ONLY: 장애물 회피 없음, 정지만 (MPPI 지역 지도 빔)
+LANE MAP: 회피 없음 + 지역 지도에 흰 선 벽 (/lane_grid)</string>
+           </property>
+           <item>
+            <property name="text">
+             <string>STOP ONLY</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>LANE MAP</string>
+            </property>
+           </item>
+          </widget>
+         </item>
+         <item row="2" column="0" colspan="2">
+          <widget class="QLabel" name="laneModeLabel">
+           <property name="text">
+            <string>--</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignLeft|Qt::AlignTop</set>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Expanding">
+             <horstretch>0</horstretch>
+             <verstretch>1</verstretch>
+            </sizepolicy>
            </property>
           </widget>
          </item>

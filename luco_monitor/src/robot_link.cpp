@@ -14,6 +14,7 @@ constexpr qint64 kAliveMs = 1000;
 
 const char * const kMissionTopic = "/mission/status";
 const char * const kLaneTopic = "/lane_drive/status";
+const char * const kLaneModeTopic = "/lane_drive/drive_mode";   // rpp / mppi / mppi_lane (마지막 값 유지)
 const char * const kPlannerStateTopic = "/task_planner/state";   // 10 Hz
 constexpr qint64 kPlannerAliveMs = 1500;
 const char * const kCalibTopic = "/camera_calib/status";   // lucoCV lane_nav camera_calib_tf
@@ -100,6 +101,16 @@ RobotLink::RobotLink(rclcpp::Node::SharedPtr node, QObject * parent)
       planner_age_.start();
     });
   lane_cancel_ = node_->create_client<Trigger>("/lane_drive/cancel");
+  lane_params_ = std::make_shared<rclcpp::AsyncParametersClient>(node_, "/lane_drive");
+  lane_mode_sub_ = node_->create_subscription<std_msgs::msg::String>(
+    kLaneModeTopic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](const std_msgs::msg::String & m) {
+      const QString s = QString::fromStdString(m.data);
+      if (s != lane_mode_ && !lane_mode_.isEmpty()) {
+        emit log("INFO", "lane: 주행 모드 " + s);
+      }
+      lane_mode_ = s;
+    });
   estop_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
     "/estop", rclcpp::QoS(10), [this](const std_msgs::msg::Bool & m) {estop_pressed_ = m.data;});
   planner_detail_sub_ = node_->create_subscription<std_msgs::msg::String>(
@@ -352,6 +363,30 @@ bool RobotLink::visionActive() const
 QString RobotLink::visionStatus() const
 {
   return node_->count_publishers(kVisionStatusTopic) > 0 ? vision_status_ : QString();
+}
+
+QString RobotLink::laneDriveMode() const
+{
+  return node_->count_publishers(kLaneModeTopic) > 0 ? lane_mode_ : QString();
+}
+
+bool RobotLink::laneDriveAvailable() const {return lane_params_->service_is_ready();}
+
+void RobotLink::setLaneDriveMode(const QString & mode)
+{
+  if (!lane_params_->service_is_ready()) {
+    emit log("WARN", "lane: /lane_drive 없음 (로봇 lane_nav drive.launch.py / bringup with_lane 확인)");
+    return;
+  }
+  lane_params_->set_parameters(
+    {rclcpp::Parameter("drive_mode", mode.toStdString())},
+    [this, mode](std::shared_future<std::vector<rcl_interfaces::msg::SetParametersResult>> f) {
+      const auto r = f.get();
+      if (r.empty() || !r[0].successful) {
+        emit log("WARN", QString("lane: 주행 모드 %1 거절: %2").arg(
+          mode, r.empty() ? QString("응답 없음") : QString::fromStdString(r[0].reason)));
+      }
+    });
 }
 
 bool RobotLink::baseAlive() const {return fresh(odom_age_, kAliveMs);}
