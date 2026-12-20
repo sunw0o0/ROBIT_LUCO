@@ -42,7 +42,8 @@ NavDisplay::NavDisplay(rclcpp::Node::SharedPtr node, MapView * view)
   // 로봇 정면 = 카메라 쪽 (base_front, /front/plan: 로봇의 front_drive가 냄). Nav2는 라이다 쪽으로 달림
   base_frame_ = node_->declare_parameter<std::string>("base_frame", "base_front");
   lio_frame_ = node_->declare_parameter<std::string>("lio_frame", "lio_world");
-  odom_frame_ = node_->declare_parameter<std::string>("odom_frame", "odom");   // 차선 지도 좌표
+  // 차선 지도 좌표. lucoCV lane_nav 기본이 lio_world (FAST-LIO) 라서 같게 (2026-12-21). 휠 odom 이면 odom
+  odom_frame_ = node_->declare_parameter<std::string>("odom_frame", "lio_world");
   const auto map_topic = node_->declare_parameter<std::string>("map_topic", "/map");
   const auto plan_topic = node_->declare_parameter<std::string>("plan_topic", "/front/plan");
   cloud_topic_ = node_->declare_parameter<std::string>("cloud_topic", "/fastlio2/gui_cloud");

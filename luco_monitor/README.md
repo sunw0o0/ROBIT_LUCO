@@ -34,7 +34,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `rviz_config` | `""` | RViz 지도 설정 파일. 빈 값이면 패키지의 `rviz/monitor.rviz` |
 | `camera_aspect` | `1.333` | 왼쪽 카메라 칸 비율 (가로 / 세로, 640x480 = 4:3) |
 | `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
-| `odom_frame` | `odom` | 차선 지도 좌표 |
+| `odom_frame` | `lio_world` | 차선 지도 좌표 (lucoCV lane_nav 기본 = FAST-LIO). 차선 주행을 `odom_frame:=odom`(휠)으로 켰으면 `odom` |
 | `box_debug_topic` | `/box_pose_node/debug/compressed` | 상자 위치추정 중 헤드 칸 영상 (검출 박스) |
 | `box_cloud_topic`, `box_markers_topic` | `/box_pose_node/cloud`, `/box_pose_node/markers` | `BOX` 화면의 컬러 점군 / 상자 |
 | `vision_debug_topic` | `/victim_box/debug/image/compressed` | `VISION` 화면 (lucoCV victim_box_node: 원형 표적 / 회전 원판 / QR / 하즈맷 판정) |
