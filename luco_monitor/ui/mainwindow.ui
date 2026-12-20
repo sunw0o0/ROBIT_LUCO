@@ -1424,7 +1424,8 @@ QToolTip { background-color: #ffffe1; color: #1a1a1a; border: 1px solid #5a5a5a;
          <string>2D 차선 주행 제어기 (로봇 lane_drive 의 drive_mode). 고르면 다음 출발부터 적용, 주행 중에는 못 바꿈.
 RPP: 장애물 앞에서 멈춤
 MPPI STOP ONLY: 지역 지도 = 장애물 (12-18 지도), 정지는 collision_monitor
-MPPI LANE MAP: 회피 없음 + MPPI 지역 지도에 흰 선 벽 (바퀴가 선에 안 닿는 궤적만)</string>
+MPPI LANE MAP: 회피 없음 + MPPI 지역 지도에 흰 선 벽 (바퀴가 선에 안 닿는 궤적만)
+MPPI 12-18: 12-18 처음 MPPI 그대로 (크리틱 · 지도, 비교용)</string>
         </property>
         <property name="maximumSize">
          <size>
@@ -1498,7 +1499,8 @@ MPPI LANE MAP: 회피 없음 + MPPI 지역 지도에 흰 선 벽 (바퀴가 선�
           <widget class="QComboBox" name="laneMppiCombo">
            <property name="toolTip">
             <string>STOP ONLY: 지역 지도 = 헤드 깊이 장애물 (비용이 높은 쪽을 피할 수 있음), 정지는 collision_monitor
-LANE MAP: 회피 없음 + 지역 지도에 흰 선 벽 (/lane_grid)</string>
+LANE MAP: 회피 없음 + 지역 지도에 흰 선 벽 (/lane_grid)
+12-18: 12-18 처음 MPPI 그대로 (비교용)</string>
            </property>
            <item>
             <property name="text">
@@ -1508,6 +1510,11 @@ LANE MAP: 회피 없음 + 지역 지도에 흰 선 벽 (/lane_grid)</string>
            <item>
             <property name="text">
              <string>LANE MAP</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string>12-18</string>
             </property>
            </item>
           </widget>

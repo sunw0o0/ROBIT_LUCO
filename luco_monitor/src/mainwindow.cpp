@@ -1064,19 +1064,22 @@ void MainWindow::updateCalib()
 //   CTRL RPP              -> rpp
 //   CTRL MPPI + STOP ONLY -> mppi       (지역 지도 = 장애물, 정지는 collision_monitor)
 //   CTRL MPPI + LANE MAP  -> mppi_lane  (회피 없음 + MPPI 지역 지도에 흰 선 벽)
+//   CTRL MPPI + 12-18     -> mppi_1218  (12-18 처음 MPPI 그대로, 비교용)
 // ============================================================
 
 namespace
 {
 QString laneModeFromUi(int ctrl, int mppi)
 {
-  return ctrl == 0 ? QString("rpp") : mppi == 1 ? QString("mppi_lane") : QString("mppi");
+  return ctrl == 0 ? QString("rpp") : mppi == 1 ? QString("mppi_lane") :
+         mppi == 2 ? QString("mppi_1218") : QString("mppi");
 }
 
 QString laneModeText(const QString & mode)
 {
   return mode == "rpp" ? QString("RPP") : mode == "mppi" ? QString("MPPI · STOP ONLY") :
-         mode == "mppi_lane" ? QString("MPPI · LANE MAP") : mode;
+         mode == "mppi_lane" ? QString("MPPI · LANE MAP") :
+         mode == "mppi_1218" ? QString("MPPI · 12-18") : mode;
 }
 }  // namespace
 
@@ -1113,7 +1116,7 @@ void MainWindow::updateLaneDrive()
     !ui->laneMppiCombo->view()->isVisible())
   {
     const int ctrl = mode == "rpp" ? 0 : 1;
-    const int mppi = mode == "mppi_lane" ? 1 : 0;
+    const int mppi = mode == "mppi_lane" ? 1 : mode == "mppi_1218" ? 2 : 0;
     for (auto [combo, index] : {std::pair{ui->laneCtrlCombo, ctrl}, std::pair{ui->laneMppiCombo, mppi}}) {
       if (combo->currentIndex() != index) {
         const QSignalBlocker block(combo);
