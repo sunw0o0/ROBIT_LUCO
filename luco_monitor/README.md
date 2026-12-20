@@ -96,7 +96,7 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 | CTRL | MPPI | drive_mode | 동작 |
 |---|---|---|---|
 | `RPP` | (꺼짐) | `rpp` | RPP, 장애물 앞에서 멈춤 |
-| `MPPI` | `STOP ONLY` | `mppi` | MPPI, 회피 없음 (정지는 로봇 collision_monitor) |
+| `MPPI` | `STOP ONLY` | `mppi` | MPPI, 지역 지도 = 헤드 깊이 장애물 (정지는 로봇 collision_monitor) |
 | `MPPI` | `LANE MAP` | `mppi_lane` | MPPI, 회피 없음 + MPPI 지역 지도에 흰 선 벽 |
 
 - 아래 글: 로봇이 알려 준 지금 모드 (`/lane_drive/drive_mode`). 로봇이 거절하면 로그 칸에 이유

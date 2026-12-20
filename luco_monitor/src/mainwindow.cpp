@@ -1062,7 +1062,7 @@ void MainWindow::updateCalib()
 // ============================================================
 // 2D DRIVE: 차선 주행 제어기 (로봇 lane_drive 의 drive_mode 파라미터, 다음 출발부터 적용)
 //   CTRL RPP              -> rpp
-//   CTRL MPPI + STOP ONLY -> mppi       (회피 없음, 정지는 collision_monitor)
+//   CTRL MPPI + STOP ONLY -> mppi       (지역 지도 = 장애물, 정지는 collision_monitor)
 //   CTRL MPPI + LANE MAP  -> mppi_lane  (회피 없음 + MPPI 지역 지도에 흰 선 벽)
 // ============================================================
 
