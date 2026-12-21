@@ -6,7 +6,6 @@
 namespace
 {
 constexpr qint64 kSignalTimeoutMs = 2000;   // 이 시간 동안 영상이 없으면 NO SIGNAL
-constexpr qint64 kOverlayHoldMs = 4000;     // 덧씌운 영상(검출 결과)을 이만큼 보여 준 뒤 원본으로
 }
 
 CameraFeed::CameraFeed(
@@ -48,32 +47,35 @@ void CameraFeed::setName(const QString & name)
   }
 }
 
-void CameraFeed::setOverlayTopic(const std::string & topic, const QString & tag)
+void CameraFeed::addOverlayTopic(const std::string & topic, const QString & tag, qint64 hold_ms)
 {
-  if (topic == overlay_topic_) {
-    return;
-  }
-  overlay_topic_ = topic;
-  overlay_tag_ = tag;
-  overlay_sub_.reset();
-  overlay_age_.invalidate();
   if (topic.empty()) {
     return;
   }
-  overlay_sub_ = node_->create_subscription<sensor_msgs::msg::CompressedImage>(
+  for (const auto & o : overlays_) {
+    if (o->topic == topic) {
+      return;
+    }
+  }
+  auto overlay = std::make_unique<Overlay>(Overlay{topic, tag, hold_ms, nullptr});
+  const Overlay * raw = overlay.get();
+  overlay->sub = node_->create_subscription<sensor_msgs::msg::CompressedImage>(
     topic, rclcpp::QoS(1).best_effort(),
-    [this](const sensor_msgs::msg::CompressedImage & msg) {onOverlay(msg);});
+    [this, raw](const sensor_msgs::msg::CompressedImage & msg) {onOverlay(*raw, msg);});
+  overlays_.push_back(std::move(overlay));
 }
 
 bool CameraFeed::overlayShown() const
 {
-  return overlay_age_.isValid() && overlay_age_.elapsed() < kOverlayHoldMs;
+  return overlay_age_.isValid() && overlay_age_.elapsed() < overlay_hold_ms_;
 }
 
-void CameraFeed::onOverlay(const sensor_msgs::msg::CompressedImage & msg)
+void CameraFeed::onOverlay(const Overlay & overlay, const sensor_msgs::msg::CompressedImage & msg)
 {
-  if (show(msg, overlay_topic_.c_str())) {
+  if (show(msg, overlay.topic.c_str())) {
     overlay_age_.start();
+    overlay_tag_ = overlay.tag;
+    overlay_hold_ms_ = overlay.hold_ms;
     box_->setTitle(name_ + "  " + overlay_tag_);
   }
 }

@@ -145,9 +145,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   const auto victim_debug = node_->declare_parameter<std::string>(
     "victim_detector_ns", "/victim_detector");
   if (!victim_debug.empty()) {
-    cameras_[1]->setOverlayTopic(victim_debug + "/head/debug/compressed", "· VICTIM DETECT");
-    cameras_[2]->setOverlayTopic(victim_debug + "/wrist/debug/compressed", "· VICTIM DETECT");
+    cameras_[1]->addOverlayTopic(victim_debug + "/head/debug/compressed", "· VICTIM DETECT");
+    cameras_[2]->addOverlayTopic(victim_debug + "/wrist/debug/compressed", "· VICTIM DETECT");
   }
+  // victim box 위에서 내려다보기 (lucoCV box_pose ~/estimate_top): 부를 때마다 손목 칸에 결과를 8 초.
+  // 상자 / 칸막이 + 가운데(+) + 그리퍼 접근축이 닿는 곳(○) → 화살표 + 옮길 양 (그리퍼 기준 cm)
+  const auto box_top_debug = node_->declare_parameter<std::string>(
+    "box_top_debug_topic", "/box_pose_node/top/debug/compressed");
+  cameras_[2]->addOverlayTopic(box_top_debug, "· BOX TOP", 8000);
 
   // 큰 칸 위 줄: GOTO 버튼 + 상태 글 ... VIEW 목록 (+ 지도일 때 2D / RVIZ)
   auto * main_row = new QHBoxLayout();
