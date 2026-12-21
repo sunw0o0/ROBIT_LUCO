@@ -756,6 +756,10 @@ QString MainWindow::autoMainView() const
   if (link_->visionActive()) {
     return "VISION";   // 탐지 미션: victim_box_node 판정 화면
   }
+  if (link_->visionStatus().startsWith("succeeded")) {
+    // 4개 다 확정: 노드가 비활성이 돼도 판정 화면을 계속 보여 줌 (다음 작업 시작 / 다른 단계에서 바뀜)
+    return "VISION";
+  }
   if (link_->boxActive()) {
     return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)
   }
@@ -814,6 +818,8 @@ void MainWindow::applyMainView()
       }
     }
   }
+  // VISION 은 영상이 끊겨도(판정 끝나고 노드 비활성) 마지막 화면 유지
+  cameras_[0]->setHoldLast(!map && view_name == "VISION");
   ui->mainView->setVisible(!map);
 #ifdef LUCO_WITH_RVIZ
   if (map && want_rviz && rviz_view_ == nullptr) {
