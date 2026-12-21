@@ -1,6 +1,7 @@
 #include "luco_monitor/mainwindow.hpp"
 #include "ui_mainwindow.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -295,6 +296,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   }
   updateCalib();
 
+  // ---- 2D DRIVE (차선 주행 제어기) ----
+  for (QComboBox * c : {ui->laneCtrlCombo, ui->laneMppiCombo}) {
+    c->setFocusPolicy(Qt::NoFocus);   // WASD 키를 목록이 먹지 않게
+    // activated: 사람이 고를 때만 (updateLaneDrive 가 로봇 값으로 맞출 때는 안 불림)
+    connect(c, qOverload<int>(&QComboBox::activated), this, [this](int) {onLaneDrivePicked();});
+  }
+  updateLaneDrive();
+
   // ---- 버튼 ----
   connect(ui->stopButton, &QPushButton::clicked, this, [this]() {
       ui->teleopEnableCheck->setChecked(false);
@@ -554,6 +563,7 @@ void MainWindow::updateRobotStatus()
   updateGoto();
   syncNavConfig();
   updateCalib();
+  updateLaneDrive();
   updateHeadView();
   // 미션 패널: GOTO 중이면 GOTO 상태, 아니면 Task Planner 상태 + 진행 상황
   //   (LANE_DRIVE 중이면 차선 상태, NAV_3D 중이면 3D 미션 상태도 같이)
@@ -1112,6 +1122,100 @@ void MainWindow::updateCalib()
   ui->calibStatusLabel->setToolTip(status.isEmpty() ?
     "로봇에서 camera_calib_tf 가 안 보임 (lane_nav.launch.py calib_tf / bringup lane_calib_tf)" :
     "/camera_calib/status: " + status);
+}
+
+// ============================================================
+// 2D DRIVE: 차선 주행 제어기 (로봇 lane_drive 의 drive_mode 파라미터, 다음 출발부터 적용)
+//   CTRL RPP              -> rpp
+//   CTRL MPPI + STOP ONLY -> mppi       (지역 지도 = 장애물, 정지는 collision_monitor)
+//   CTRL MPPI + LANE MAP  -> mppi_lane  (회피 없음 + MPPI 지역 지도에 흰 선 벽)
+//   CTRL MPPI + 12-18     -> mppi_1218  (12-18 처음 MPPI 그대로, 비교용)
+// ============================================================
+
+namespace
+{
+QString laneModeFromUi(int ctrl, int mppi)
+{
+  return ctrl == 0 ? QString("rpp") : mppi == 1 ? QString("mppi_lane") :
+         mppi == 2 ? QString("mppi_1218") : QString("mppi");
+}
+
+QString laneModeText(const QString & mode)
+{
+  return mode == "rpp" ? QString("RPP") : mode == "mppi" ? QString("MPPI · STOP ONLY") :
+         mode == "mppi_lane" ? QString("MPPI · LANE MAP") :
+         mode == "mppi_1218" ? QString("MPPI · 12-18") : mode;
+}
+}  // namespace
+
+void MainWindow::onLaneDrivePicked()
+{
+  const QString mode = laneModeFromUi(ui->laneCtrlCombo->currentIndex(),
+      ui->laneMppiCombo->currentIndex());
+  ui->laneMppiCombo->setEnabled(ui->laneCtrlCombo->currentIndex() == 1);
+  if (mode == link_->laneDriveMode()) {
+    return;
+  }
+  lane_mode_wanted_ = mode;
+  lane_mode_since_.start();
+  logEvent("INFO", "2D DRIVE: " + laneModeText(mode) + " 요청");
+  link_->setLaneDriveMode(mode);
+  updateLaneDrive();
+}
+
+void MainWindow::updateLaneDrive()
+{
+  const QString mode = link_->laneDriveMode();
+  const bool running = link_->laneActive();
+  // 고른 뒤 로봇이 바꿔 주면(또는 2초 안에 안 바꾸면 = 거절) 로봇 값을 따름
+  if (lane_mode_since_.isValid() && (mode == lane_mode_wanted_ || lane_mode_since_.elapsed() > 2000)) {
+    lane_mode_since_.invalidate();
+  }
+  const bool pending = lane_mode_since_.isValid();
+  const bool can_set = !mode.isEmpty() && !running && link_->laneDriveAvailable();
+  if (ui->laneCtrlCombo->isEnabled() != can_set) {
+    ui->laneCtrlCombo->setEnabled(can_set);
+  }
+  // 목록을 로봇 값으로 (펼쳐 놓은 중이거나 요청 중에는 그대로)
+  if (!pending && !mode.isEmpty() && !ui->laneCtrlCombo->view()->isVisible() &&
+    !ui->laneMppiCombo->view()->isVisible())
+  {
+    const int ctrl = mode == "rpp" ? 0 : 1;
+    const int mppi = mode == "mppi_lane" ? 1 : mode == "mppi_1218" ? 2 : 0;
+    for (auto [combo, index] : {std::pair{ui->laneCtrlCombo, ctrl}, std::pair{ui->laneMppiCombo, mppi}}) {
+      if (combo->currentIndex() != index) {
+        const QSignalBlocker block(combo);
+        combo->setCurrentIndex(index);
+      }
+    }
+  }
+  const bool mppi_on = can_set && ui->laneCtrlCombo->currentIndex() == 1;
+  if (ui->laneMppiCombo->isEnabled() != mppi_on) {
+    ui->laneMppiCombo->setEnabled(mppi_on);
+  }
+
+  QString state = "off";
+  QString text;
+  if (mode.isEmpty()) {
+    text = "lane_drive 없음";
+  } else if (pending) {
+    state = "warn";
+    text = "바꾸는 중: " + laneModeText(lane_mode_wanted_);
+  } else if (running) {
+    state = "warn";
+    text = laneModeText(mode) + "\n주행 중 (끝나면 바꿈)";
+  } else {
+    state = "ok";
+    text = laneModeText(mode);
+  }
+  if (text == lane_mode_shown_ && !ui->laneModeLabel->text().isEmpty()) {
+    return;
+  }
+  lane_mode_shown_ = text;
+  setLamp(ui->laneModeLabel, state, text);
+  ui->laneModeLabel->setToolTip(mode.isEmpty() ?
+    "로봇에서 /lane_drive/drive_mode 가 안 보임 (lane_nav drive.launch.py / bringup with_lane)" :
+    "/lane_drive/drive_mode: " + mode + "\n다음 출발부터 적용. 주행 중에는 못 바꿈");
 }
 
 // ============================================================

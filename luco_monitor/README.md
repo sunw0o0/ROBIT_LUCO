@@ -34,7 +34,7 @@ luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source 
 | `rviz_config` | `""` | RViz 지도 설정 파일. 빈 값이면 패키지의 `rviz/monitor.rviz` |
 | `camera_aspect` | `1.333` | 왼쪽 카메라 칸 비율 (가로 / 세로, 640x480 = 4:3) |
 | `lane_grid_topic`, `lane_known_topic`, `lane_path_topic` | `/lane_grid`, `/lane/known`, `/lane/path` | 차선 주행 중 지도에 겹칠 차선 지도 / 본 칸 / 경로 |
-| `odom_frame` | `odom` | 차선 지도 좌표 |
+| `odom_frame` | `lio_world` | 차선 지도 좌표 (lucoCV lane_nav 기본 = FAST-LIO). 차선 주행을 `odom_frame:=odom`(휠)으로 켰으면 `odom` |
 | `box_debug_topic` | `/box_pose_node/debug/compressed` | 상자 위치추정 중 헤드 칸 영상 (검출 박스) |
 | `box_cloud_topic`, `box_markers_topic` | `/box_pose_node/cloud`, `/box_pose_node/markers` | `BOX` 화면의 컬러 점군 / 상자 |
 | `vision_debug_topic` | `/victim_box/debug/image/compressed` | `VISION` 화면 (lucoCV victim_box_node: 원형 표적 / 회전 원판 / QR / 하즈맷 판정) |
@@ -88,6 +88,20 @@ ros2 launch luco3dnav_bringup cameras.launch.py head:=false  # 손목만
 - 지도(`MAP`)에 차선 지도 겹침: 주황 = 차선 벽, 옅은 파랑 = 본 칸, 초록 = 차선 경로.
   map → odom 을 알면 3D 지도 위에, 모르면(차선 구역이 3D 지도 밖) odom 기준으로 차선 지도만
 - 상단 `AUTO`, 주행 소스 `LANE`, 미션 글 `차선 주행: <상태>`
+
+### 2D DRIVE (차선 주행 제어기)
+
+`CONTROL` 옆 칸. 로봇 `lane_drive` 의 `drive_mode` 파라미터를 바꿈 (다음 출발부터, 주행 중에는 목록이 꺼짐).
+
+| CTRL | MPPI | drive_mode | 동작 |
+|---|---|---|---|
+| `RPP` | (꺼짐) | `rpp` | RPP, 장애물 앞에서 멈춤 |
+| `MPPI` | `STOP ONLY` | `mppi` | MPPI, 지역 지도 = 헤드 깊이 장애물 (정지는 로봇 collision_monitor) |
+| `MPPI` | `LANE MAP` | `mppi_lane` | MPPI, 회피 없음 + MPPI 지역 지도에 흰 선 벽 |
+| `MPPI` | `12-18` | `mppi_1218` | 12-18 처음 MPPI 그대로 (비교용) |
+
+- 아래 글: 로봇이 알려 준 지금 모드 (`/lane_drive/drive_mode`). 로봇이 거절하면 로그 칸에 이유
+- `lane_drive 없음`: 로봇에 lucoCV lane_nav 가 2026-12-21 이후 버전이 아니거나 차선 주행 스택이 안 떠 있음
 
 ## 상자 위치추정 (BOX, lucoCV box_pose)
 

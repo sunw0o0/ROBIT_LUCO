@@ -62,6 +62,12 @@ public:
   // 2D 차선 주행 (lucoCV lane_drive): /lane_drive/status. 노드가 없으면 빈 문자열
   QString laneStatus() const;
   bool laneActive() const;           // 출발 준비 ~ 정리 중 (waiting_start / succeeded / failed 가 아님)
+  // 2D 차선 주행 제어기 (lane_drive 의 drive_mode 파라미터): rpp / mppi / mppi_lane.
+  // laneDriveMode: /lane_drive/drive_mode (마지막 값 유지). 보내는 노드가 없으면 빈 문자열
+  QString laneDriveMode() const;
+  bool laneDriveAvailable() const;   // /lane_drive 파라미터 서비스가 있음
+  // ros2 param set /lane_drive drive_mode <mode> 와 같음. 주행 중이면 로봇이 거절 (로그에 이유)
+  void setLaneDriveMode(const QString & mode);
   QString guardState() const;        // IDLE START RUN STOP LOCKOUT, 안 들어오면 빈 문자열
   // 카메라 장착 보정 (lucoCV lane_nav camera_calib_tf, 로봇이 pan_node 를 켜서 돌리며 잼):
   //  mode "camera" = 각도 (/camera_calib_tf/calibrate_camera, pan 축 보정은 그대로)
@@ -116,6 +122,9 @@ private:
   QString planner_state_, planner_detail_;
   QElapsedTimer planner_age_, planner_since_;
   rclcpp::Client<Trigger>::SharedPtr lane_cancel_;   // planner 없이 /lane_drive/start 로 시작한 차선 주행도 STOP
+  rclcpp::AsyncParametersClient::SharedPtr lane_params_;   // /lane_drive drive_mode
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr lane_mode_sub_;
+  QString lane_mode_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
   bool estop_pressed_ = false;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr goto_pub_;
