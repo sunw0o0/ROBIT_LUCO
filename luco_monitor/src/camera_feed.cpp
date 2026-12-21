@@ -78,8 +78,12 @@ void CameraFeed::update()
     return;
   }
   if (frame_age_.elapsed() > kSignalTimeoutMs) {
-    view_->setText("NO SIGNAL");
-    box_->setTitle(name_);
+    if (hold_last_) {
+      box_->setTitle(name_ + "  (마지막 화면)");   // 화면은 그대로 둠
+    } else {
+      view_->setText("NO SIGNAL");
+      box_->setTitle(name_);
+    }
     frame_age_.invalidate();
     fps_window_.invalidate();
     return;

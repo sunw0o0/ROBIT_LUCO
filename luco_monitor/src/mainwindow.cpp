@@ -239,7 +239,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
 
   connect(goto_button_, &QPushButton::toggled, this, &MainWindow::onGotoToggled);
   connect(gostart_button_, &QPushButton::clicked, this, &MainWindow::onGoStartClicked);
-  connect(vision_button_, &QPushButton::clicked, this, [this]() {link_->startVision();});
+  connect(vision_button_, &QPushButton::clicked, this, [this]() {
+      vision_hold_ = false;   // 다시 시작: 지난 판정 화면을 놓음
+      link_->startVision();
+    });
   connect(ui->mapView, &MapView::goalPicked, this, &MainWindow::onGoalPicked);
   goal_pick_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/luco_monitor/goal_pick", rclcpp::QoS(1).reliable(),
@@ -310,7 +313,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
       stopAll("STOP button");
     });
   // START: Task Planner 로 미션 처음부터 끝까지 (GRASP_SUPPLY -> LANE_DRIVE -> NAV_3D -> VICTIM_BOX)
-  connect(ui->startButton, &QPushButton::clicked, this, [this]() {link_->startMission();});
+  connect(ui->startButton, &QPushButton::clicked, this, [this]() {
+      vision_hold_ = false;
+      link_->startMission();
+    });
   // 단계별 실행: 목록에서 고른 단계만 실행하고 멈춤 (첫 줄 IDLE, 마지막 줄 DONE은 실행할 것이 없음)
   for (int row = 1; row < ui->missionStepList->count() - 1; ++row) {
     link_->addStep(stepName(row));
@@ -320,6 +326,7 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
       ui->stepButton->setText(runnable ? QString("STEP S%1").arg(row) : QString("STEP"));
     });
   connect(ui->stepButton, &QPushButton::clicked, this, [this]() {
+      vision_hold_ = false;
       link_->runStep(stepName(ui->missionStepList->currentRow()));
     });
   // TODO: Task Planner 에 일시정지가 생기면 연결
@@ -330,7 +337,10 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
   ui->missionDescLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   ui->missionStateLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   // RESET: Task Planner 취소 (실행 중이면 그 모듈도 취소, FAILED -> IDLE)
-  connect(ui->resetButton, &QPushButton::clicked, this, [this]() {link_->resetPlanner();});
+  connect(ui->resetButton, &QPushButton::clicked, this, [this]() {
+      vision_hold_ = false;   // 판정 화면도 놓음
+      link_->resetPlanner();
+    });
 
   logEvent("INFO", QString("monitor started  node=%1  domain=%2").arg(node_name, domain_text));
   RCLCPP_INFO(node_->get_logger(), "LUCO monitor started (cmd_vel: %s)", topic.c_str());
@@ -524,6 +534,16 @@ void MainWindow::updateRobotStatus()
 #endif
   nav_display_->update(nav, lane);
   updateLaneMode();
+  // 탐지 성공(4개 다 확정)이 새로 오면 판정 화면을 붙잡음 (RESET / START / STEP / VISION 시작에서 풂)
+  const QString vision_status = link_->visionStatus();
+  if (vision_status.startsWith("succeeded")) {
+    if (vision_status != vision_held_status_) {
+      vision_held_status_ = vision_status;
+      vision_hold_ = true;
+    }
+  } else if (!vision_status.isEmpty()) {
+    vision_held_status_.clear();   // 새 작업이 시작됨: 다음 성공을 다시 붙잡을 수 있게
+  }
   applyMainView();
   for (auto & camera : cameras_) {
     camera->update();
@@ -756,6 +776,10 @@ QString MainWindow::autoMainView() const
   if (link_->visionActive()) {
     return "VISION";   // 탐지 미션: victim_box_node 판정 화면
   }
+  if (vision_hold_) {
+    // 4개 다 확정: 노드가 비활성이 돼도 판정 화면을 계속 보여 줌 (RESET / START / STEP / VISION 시작까지)
+    return "VISION";
+  }
   if (link_->boxActive()) {
     return "BOX";   // 상자 위치추정: RViz 상자 + 컬러 점군 (RViz 가 없으면 상자 디버그 영상)
   }
@@ -814,6 +838,8 @@ void MainWindow::applyMainView()
       }
     }
   }
+  // VISION 은 영상이 끊겨도(판정 끝나고 노드 비활성) 마지막 화면 유지
+  cameras_[0]->setHoldLast(!map && view_name == "VISION");
   ui->mainView->setVisible(!map);
 #ifdef LUCO_WITH_RVIZ
   if (map && want_rviz && rviz_view_ == nullptr) {
