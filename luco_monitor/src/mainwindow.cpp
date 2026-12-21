@@ -140,6 +140,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     node_, head_topic, "CAM_HEAD", ui->lineViewBox, ui->lineView));
   cameras_.push_back(std::make_unique<CameraFeed>(
     node_, arm_topic, "CAM_ARM", ui->armViewBox, ui->armView));
+  // victim box 찾기 (luco3dnav mission VICTIM): 검출할 때마다 결과(마스크 + 점수 + 정면)를 손목 / 헤드 칸에 4 초 띄움.
+  // 검출할 때만 나오는 토픽이라 늘 구독해 둬도 평소엔 대역폭 안 씀
+  const auto victim_debug = node_->declare_parameter<std::string>(
+    "victim_detector_ns", "/victim_detector");
+  if (!victim_debug.empty()) {
+    cameras_[1]->setOverlayTopic(victim_debug + "/head/debug/compressed", "· VICTIM DETECT");
+    cameras_[2]->setOverlayTopic(victim_debug + "/wrist/debug/compressed", "· VICTIM DETECT");
+  }
 
   // 큰 칸 위 줄: GOTO 버튼 + 상태 글 ... VIEW 목록 (+ 지도일 때 2D / RVIZ)
   auto * main_row = new QHBoxLayout();
@@ -220,11 +228,14 @@ MainWindow::MainWindow(rclcpp::Node::SharedPtr node, QWidget * parent)
     "      탐지 미션(victim_box_node active) = VISION, 그 밖의 미션 단계(매니퓰레이터) = ROBOT\n"
     "VISION: 원형 표적 / 회전 원판 / QR / 하즈맷 판정 화면 (결과 글은 아래 로그 칸에도)\n"
     "ROBOT: RViz 로 로봇 모델(팔 자세)을 가까이서\n"
-    "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치");
+    "BOX: RViz 로 상자(초록 = 검증 통과, 빨강 = NG) + 헤드 카메라 컬러 점군 + 상자 위치\n"
+    "VICTIM: victim box 찾기(S4 처음, 3D Nav) - RViz 지도 + 로봇(팔) + 찾은 상자 / 정면 / 접근 목표.\n"
+    "        손목 / 헤드 칸에는 검출할 때마다 검출 결과가 잠깐 뜸");
   view_combo_->addItem("AUTO");
   view_combo_->addItem("MAP");
 #ifdef LUCO_WITH_RVIZ
   view_combo_->addItem("ROBOT");
+  view_combo_->addItem("VICTIM");
 #endif
   for (const auto & source : main_sources_) {
     view_combo_->addItem(source.first);
@@ -767,6 +778,11 @@ QString MainWindow::autoMainView() const
   if (laneMode() || stage == "NAV_3D") {
     return "MAP";
   }
+  // victim box 찾기 (S4 처음 luco3dnav /mission/step/victim, 또는 victim_test): 지도 위 로봇 + 상자 마커.
+  // 위치추정 / Nav2 준비 / 정렬 중 상태(localizing, navigating ..)도 S4 안이면 여기
+  if (victimSearchActive()) {
+    return rviz_failed_ || view_combo_->findText("VICTIM") < 0 ? "MAP" : "VICTIM";
+  }
   if (goto_button_->isChecked() || link_->nav3dActive() || link_->gotoActive()) {
     return "MAP";
   }
@@ -811,8 +827,12 @@ void MainWindow::applyMainView()
   if (view == "ROBOT" && rviz_failed_) {
     view_name = "ARM";
   }
+  if (view == "VICTIM" && rviz_failed_) {
+    view_name = "MAP";
+  }
   // BOX 도 늘 RViz (상자 + 점군)
-  want_rviz = (view_name == "ROBOT" || view_name == "BOX" || map_combo_->currentIndex() == 1) &&
+  want_rviz = (view_name == "ROBOT" || view_name == "BOX" || view_name == "VICTIM" ||
+    map_combo_->currentIndex() == 1) &&
     !rviz_failed_;
   map_combo_->setVisible(view_name == "MAP");
 #endif
@@ -826,7 +846,8 @@ void MainWindow::applyMainView()
   const QString suffix = is_auto ? "  (AUTO)" : "";
 
   // RViz / 2D 지도 칸. BOX 는 RViz 가 없으면 영상 (상자 디버그)
-  const bool map = view_name == "MAP" || view_name == "ROBOT" || (view_name == "BOX" && rviz_ok);
+  const bool map = view_name == "MAP" || view_name == "ROBOT" || view_name == "VICTIM" ||
+    (view_name == "BOX" && rviz_ok);
   if (map) {
     cameras_[0]->setName("MAIN · " + view_name + suffix);
     cameras_[0]->setTopic("");   // 지도일 때는 영상 구독을 없앰 (와이파이 절약)
@@ -855,13 +876,20 @@ void MainWindow::applyMainView()
       rviz_view_->setFixedFrame(QString::fromStdString(
         node_->get_parameter(box ? "base_frame" : "map_frame").as_string()));
       rviz_view_->setViewPreset(
-        view_name == "ROBOT" ? "Robot" : view_name == "BOX" ? "Box" : "Map");
+        view_name == "ROBOT" ? "Robot" : view_name == "BOX" ? "Box" :
+        view_name == "VICTIM" ? "Victim" : "Map");
     }
     rviz_view_just_made_ = false;
     if (box != rviz_box_on_) {   // 상자 점군 / 마커는 BOX 화면일 때만 받음 (와이파이 절약)
       rviz_box_on_ = box;
       rviz_view_->setDisplayEnabled("BoxCloud", box);
       rviz_view_->setDisplayEnabled("BoxMarkers", box);
+    }
+    const bool victim = map && rviz_shown_ && view_name == "VICTIM";
+    if (victim != rviz_victim_on_) {   // 상자 찾기 마커도 그 화면일 때만
+      rviz_victim_on_ = victim;
+      rviz_view_->setDisplayEnabled("VictimDetections", victim);
+      rviz_view_->setDisplayEnabled("VictimTarget", victim);
     }
   }
 #endif
@@ -1247,6 +1275,16 @@ void MainWindow::updateLaneDrive()
 // ============================================================
 // 상자 위치추정: box_pose_node 가 active 면 헤드 칸 = 검출 디버그 영상, AUTO 큰 칸 = BOX (RViz)
 // ============================================================
+
+bool MainWindow::victimSearchActive() const
+{
+  // mission.py VICTIM 상태는 'victim ...' (origin / arm up / scanning / found / approaching / advancing / aligned).
+  // S4 안에서 /mission/step/victim 이 도는 동안은 위치추정 / 정렬 상태('localizing', 'navigating .. 정렬')도 포함
+  if (link_->missionStatus().startsWith("victim ")) {
+    return true;
+  }
+  return link_->plannerState() == "VICTIM_BOX" && link_->missionActive() && !link_->gotoActive();
+}
 
 bool MainWindow::laneMode() const
 {

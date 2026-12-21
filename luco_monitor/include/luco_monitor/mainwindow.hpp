@@ -88,6 +88,7 @@ private:
   // 10 Hz: 차선 주행(S2, 2D)이 시작되면 지도를 2D 로 (차선 지도가 겹쳐 보임), 끝나면 전에 쓰던 지도로 원복
   void updateLaneMode();
   bool laneMode() const;                  // Task Planner 단계 LANE_DRIVE 또는 lane_drive 진행 중
+  bool victimSearchActive() const;        // luco3dnav 가 victim box 를 찾아 다가가는 중 (S4 처음)
 
   Ui::MainWindow * ui;
   rclcpp::Node::SharedPtr node_;
@@ -135,6 +136,7 @@ private:
   QString lane_mode_shown_;     // 상태 글에 보인 것
   std::string head_topic_, box_debug_topic_;
   bool rviz_box_on_ = false;   // RViz 의 BoxCloud / BoxMarkers 를 켰는지
+  bool rviz_victim_on_ = false;   // RViz 의 VictimDetections / VictimTarget 을 켰는지
   std::string lane_topic_;     // 차선 검출 영상 (lane_debug_topic)
   bool lane_mode_ = false;     // 차선 주행 화면 (updateLaneMode)
   int map_before_lane_ = -1;   // 차선 주행 전 지도 목록 (2D / RVIZ). 끝나면 이것으로 원복

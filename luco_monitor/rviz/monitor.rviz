@@ -145,6 +145,30 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /box_pose_node/markers
       Value: false
+    # victim box 찾기 (luco3dnav victim_detector): 검출한 상자 위치 구 + 면 법선 화살표 (map, 검출할 때마다)
+    - Class: rviz_default_plugins/MarkerArray
+      Name: VictimDetections
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /victim_detector/markers
+      Value: false
+    # victim box 찾기 (luco3dnav mission): 고른 상자 / 정면 / 접근 목표 (map, 마지막 값 유지)
+    - Class: rviz_default_plugins/MarkerArray
+      Name: VictimTarget
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /mission/victim_markers
+      Value: false
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -203,6 +227,19 @@ Visualization Manager:
           Z: 0.4
         Pitch: 0.45
         Yaw: 0.6
+        Near Clip Distance: 0.01
+        Value: Orbit (rviz)
+      # victim box 찾기: 로봇 뒤 위에서 앞쪽(카메라 쪽)으로, 팔과 주변 상자가 같이 보이게
+      - Class: rviz_default_plugins/Orbit
+        Name: Victim
+        Target Frame: base_front
+        Distance: 4.5
+        Focal Point:
+          X: 0.8
+          Y: 0
+          Z: 0.2
+        Pitch: 0.7
+        Yaw: 3.14
         Near Clip Distance: 0.01
         Value: Orbit (rviz)
       - Class: rviz_default_plugins/Orbit
