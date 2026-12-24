@@ -1,0 +1,33 @@
+// [bridge] 노트북 쪽 설정 (laptop_ui.sh 가 씀, robot_bridge.json5 와 방향이 반대). 로봇 IP 는 laptop_ui.sh 가 LUCO_ROBOT_IP 로 바꿔 넣음
+{
+  mode: "client",
+  connect: {
+    endpoints: ["tcp/192.168.0.68:7447"],
+    // 로봇 bridge 가 아직 안 떠 있어도 죽지 말고 계속 재시도
+    timeout_ms: -1,
+    exit_on_failure: false,
+  },
+  scouting: { multicast: { enabled: false } },
+  plugins: {
+    ros2dds: {
+      domain: 80,
+      ros_automatic_discovery_range: "LOCALHOST",
+      allow: {
+        publishers: [ "/front/cmd_vel$", "/mission/(goto|controller|planner)$" ],
+        subscribers: [ "/head/camera/color/image_raw/compressed$", "/camera/camera/color/image_raw/compressed$", "/lane/debug/image/compressed$", "/box_pose_node/debug/compressed$", "/box_pose_node/top/debug/compressed$", "/victim_box/debug/image/compressed$", "/head/debug/compressed$", "/wrist/debug/compressed$",
+        "/victim_detector/.*",
+        "/task_planner/(state|detail)$", "/mission/(status|nav_config|victim_markers)$", "/lane_drive/(status|drive_mode)$",
+        "/drive_guard/(state|joy_cmd_vel)$", "/estop$", "/camera_calib/status$", "/box_pose_node/(state|cloud|markers)$",
+        "/victim_box_node/state$", "/victim_box/(status|result)$", "/can0/diagnostics$", "/diff_drive_controller/odom$",
+        "/map$", "/lane_grid$", "/lane/(known|path)$", "/front/plan$", "/fastlio2/gui_cloud$",
+        "/tf$", "/tf_static$", "/robot_description$" ],
+        service_servers: [ "^/__none__$" ],
+        service_clients: [ "/task_planner/.*", "/mission/(start|cancel|goto/start|gostart/start)$", "/lane_drive/cancel$", "/lane_drive/(get|set|list|describe)_parameters.*", "/lane_drive/get_parameter_types$", "/camera_calib_tf/calibrate.*" ],
+        action_servers: [ "^/__none__$" ],
+        action_clients: [ "/navigate_to_pose$", "/follow_waypoints$", "/navigate_through_poses$" ],
+      },
+      reliable_routes_blocking: false,
+      transient_local_cache_multiplier: 20,
+    },
+  },
+}

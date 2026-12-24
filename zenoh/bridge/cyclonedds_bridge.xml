@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- [bridge] 로봇 bridge 전용 Cyclone 설정: 로봇 ~/cyclonedds_wifi.xml 복사본에서 멀티캐스트만 끔 (카메라 중복 수신 방지). 로봇 IP 가 바뀌면 두 곳 수정 -->
+
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface address="192.168.0.68"/>
+      </Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <Peers>
+        <Peer address="192.168.0.68"/>   <!-- 로봇 -->
+      </Peers>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

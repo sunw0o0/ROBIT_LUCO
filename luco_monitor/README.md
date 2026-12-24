@@ -12,6 +12,7 @@ ros2 run luco_monitor luco_monitor
 화면이 있는 PC(노트북, 운영 PC)에서 실행합니다. SSH 접속 상태에서는 창이 뜨지 않습니다.
 로봇 PC와 `ROS_DOMAIN_ID`와 DDS 설정이 같아야 합니다(상단 `DOMAIN` 칸에서 확인).
 luco3dnav를 쓰는 로봇이면 양쪽 터미널에서 `luco_net.sh`를 source (맥은 `luco_net`)한 뒤 실행합니다.
+Zenoh 통신으로 실행하려면 [../zenoh/README.md](../zenoh/README.md) 참고 (기존 설정은 그대로, 스크립트 하나로 실행).
 
 ## 파라미터
 

@@ -1,0 +1,31 @@
+// [bridge] 로봇 쪽 zenoh-bridge-ros2dds 설정 (robot_bridge.sh 가 씀). 기존 DDS 설정은 그대로, 이 bridge 만 추가
+// 방향: 로봇 -> 노트북 = publishers / service_servers / action_servers
+//       노트북 -> 로봇 = subscribers (UI 가 보내는 토픽)
+// 같은 토픽을 양쪽 방향에 넣지 말 것 (루프 생김)
+{
+  mode: "router",
+  listen: { endpoints: ["tcp/0.0.0.0:7447"] },
+  scouting: { multicast: { enabled: false } },
+  plugins: {
+    ros2dds: {
+      domain: 79,
+      allow: {
+        publishers: [ "/head/camera/color/image_raw/compressed$", "/camera/camera/color/image_raw/compressed$", "/lane/debug/image/compressed$", "/box_pose_node/debug/compressed$", "/box_pose_node/top/debug/compressed$", "/victim_box/debug/image/compressed$", "/head/debug/compressed$", "/wrist/debug/compressed$",
+        "/victim_detector/.*",
+        "/task_planner/(state|detail)$", "/mission/(status|nav_config|victim_markers)$", "/lane_drive/(status|drive_mode)$",
+        "/drive_guard/(state|joy_cmd_vel)$", "/estop$", "/camera_calib/status$", "/box_pose_node/(state|cloud|markers)$",
+        "/victim_box_node/state$", "/victim_box/(status|result)$", "/can0/diagnostics$", "/diff_drive_controller/odom$",
+        "/map$", "/lane_grid$", "/lane/(known|path)$", "/front/plan$", "/fastlio2/gui_cloud$",
+        "/tf$", "/tf_static$", "/robot_description$" ],
+        subscribers: [ "/front/cmd_vel$", "/mission/(goto|controller|planner)$" ],
+        service_servers: [ "/task_planner/.*", "/mission/(start|cancel|goto/start|gostart/start)$", "/lane_drive/cancel$", "/lane_drive/(get|set|list|describe)_parameters.*", "/lane_drive/get_parameter_types$", "/camera_calib_tf/calibrate.*" ],
+        service_clients: [ "^/__none__$" ],
+        action_servers: [ "/navigate_to_pose$", "/follow_waypoints$", "/navigate_through_poses$" ],
+        action_clients: [ "^/__none__$" ],
+      },
+      // 와이파이가 밀리면 RELIABLE 토픽도 막지 않고 버림 (1차 측정에서 연결 끊김 원인)
+      reliable_routes_blocking: false,
+      transient_local_cache_multiplier: 20,
+    },
+  },
+}
