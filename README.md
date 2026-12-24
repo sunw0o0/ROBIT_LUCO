@@ -1,5 +1,24 @@
 # ROBIT_LUCO
 
+## UI 설치 (노트북, 처음 한 번)
+
+```bash
+mkdir -p ~/test_ws/src && cd ~/test_ws/src
+git clone https://github.com/sunw0o0/ROBIT_LUCO.git
+cd ~/test_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select luco_monitor --cmake-args -DQT_DIR=/usr/lib/x86_64-linux-gnu/cmake/Qt5
+```
+
+### UI 업데이트 (코드 바뀌었을 때)
+
+```bash
+cd ~/test_ws/src/ROBIT_LUCO && git pull
+cd ~/test_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select luco_monitor --cmake-args -DQT_DIR=/usr/lib/x86_64-linux-gnu/cmake/Qt5
+```
+
 ## Zenoh 통신 (rmw_zenoh)
 
 ### 설치 (처음 한 번, 로봇과 노트북 둘 다)
